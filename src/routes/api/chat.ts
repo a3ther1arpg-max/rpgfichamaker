@@ -94,12 +94,22 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createGatewayProvider();
         const modelMessages = await convertToModelMessages(messages);
 
-        const result = streamText({
-          model: gateway(CHAT_MODEL),
-          system: SYSTEM_PROMPT,
-          messages: modelMessages,
-          stopWhen: stepCountIs(50),
-          tools: {
+        // Fallback opcional: Gemini direto com a chave do usuário (só usado se o gateway falhar)
+        const geminiKey = process.env["GEMINI_API_KEY"];
+        let geminiModel: ReturnType<typeof gateway> | null = null;
+        if (geminiKey) {
+          const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
+          geminiModel = createGoogleGenerativeAI({ apiKey: geminiKey })(GEMINI_FALLBACK_MODEL) as typeof geminiModel;
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const makeStream = (model: any) =>
+          streamText({
+            model,
+            system: SYSTEM_PROMPT,
+            messages: modelMessages,
+            stopWhen: stepCountIs(50),
+            tools: {
             search_documents: tool({
               description:
                 "Busca trechos relevantes nos documentos/PDFs que o usuário enviou (livros de regras, suplementos, homebrew, lore). Use antes de responder perguntas sobre regras, classes, habilidades, equipamentos ou lore.",
