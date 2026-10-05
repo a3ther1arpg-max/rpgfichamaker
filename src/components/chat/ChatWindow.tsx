@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { BookOpen, Dices, Globe, Loader2, Wrench } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "./ChatComposer";
+import { CitationList, SheetCards, collectExtras } from "./MessageExtras";
 
 function ToolBadge({ part }: { part: Record<string, unknown> }) {
   const name = String(part["type"] ?? "").replace("tool-", "");
@@ -17,7 +18,9 @@ function ToolBadge({ part }: { part: Record<string, unknown> }) {
         ? "Pesquisando na web"
         : name === "roll_dice"
           ? "Rolando dados"
-          : name;
+          : name === "create_character_sheet"
+            ? "Montando e validando a ficha"
+            : name;
   const Icon = name === "search_documents" ? BookOpen : name === "search_web" ? Globe : name === "roll_dice" ? Dices : Wrench;
   return (
     <div className="my-1 flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-1.5 text-xs text-muted-foreground">
@@ -109,6 +112,15 @@ export function ChatWindow({
                     }
                     return null;
                   })}
+                  {(() => {
+                    const { citations, sheets } = collectExtras(m.parts as unknown as Record<string, unknown>[], m.metadata);
+                    return (
+                      <>
+                        <SheetCards sheets={sheets} />
+                        <CitationList citations={citations} />
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
