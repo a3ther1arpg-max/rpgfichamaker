@@ -39,7 +39,7 @@ function Section({ title, children, action }: { title: string; children: React.R
   );
 }
 
-function Field({ label, value, onChange, area }: { label: string; value?: string; onChange: (v: string) => void; area?: boolean }) {
+function Field({ label, value, onChange, area }: { label: string; value?: string | undefined; onChange: (v: string) => void; area?: boolean }) {
   return (
     <label className="block">
       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>

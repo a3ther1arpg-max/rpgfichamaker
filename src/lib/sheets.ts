@@ -14,30 +14,30 @@ export type Sheet = {
   system: SystemId;
   kind: SheetKind;
   name: string;
-  concept?: string;
+  concept?: string | undefined;
   level: number; // NEX (%) em Ordem; nível em T20
-  className?: string;
-  trail?: string; // trilha (Ordem)
-  origin?: string;
-  race?: string;
-  deity?: string;
-  patent?: string; // patente (Ordem)
+  className?: string | undefined;
+  trail?: string | undefined; // trilha (Ordem)
+  origin?: string | undefined;
+  race?: string | undefined;
+  deity?: string | undefined;
+  patent?: string | undefined; // patente (Ordem)
   attributes: Record<string, number>;
   pv: { current: number; max: number };
-  pe?: { current: number; max: number }; // Ordem
-  san?: { current: number; max: number }; // Ordem
-  pm?: { current: number; max: number }; // T20
+  pe?: { current: number; max: number } | undefined; // Ordem
+  san?: { current: number; max: number } | undefined; // Ordem
+  pm?: { current: number; max: number } | undefined; // T20
   defense: number;
-  displacement?: string;
+  displacement?: string | undefined;
   skills: Skill[];
   abilities: Named[];
   rituals: Ritual[]; // rituais (Ordem) ou magias (T20)
   attacks: Attack[];
   inventory: Item[];
-  appearance?: string;
-  personality?: string;
-  history?: string;
-  notes?: string;
+  appearance?: string | undefined;
+  personality?: string | undefined;
+  history?: string | undefined;
+  notes?: string | undefined;
 };
 
 export type Issue = { level: "erro" | "aviso" | "correção"; message: string };
