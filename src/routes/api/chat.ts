@@ -265,6 +265,8 @@ export const Route = createFileRoute("/api/chat")({
             }
           },
         });
+
+        return createUIMessageStreamResponse({ stream });
       },
     },
   },
