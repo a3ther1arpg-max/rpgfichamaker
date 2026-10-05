@@ -1,6 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { streamText, tool, convertToModelMessages, stepCountIs, type UIMessage } from "ai";
+import {
+  streamText,
+  tool,
+  convertToModelMessages,
+  stepCountIs,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  type UIMessage,
+} from "ai";
 import { z } from "zod";
+
+const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
 
 const SYSTEM_PROMPT = `Você é o FichaMaker, um assistente de IA especializado em RPG de mesa (tabletop RPG). Você responde SEMPRE em português brasileiro.
 
@@ -84,12 +94,23 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createGatewayProvider();
         const modelMessages = await convertToModelMessages(messages);
 
-        const result = streamText({
-          model: gateway(CHAT_MODEL),
-          system: SYSTEM_PROMPT,
-          messages: modelMessages,
-          stopWhen: stepCountIs(50),
-          tools: {
+        // Fallback opcional: Gemini direto com a chave do usuário (só usado se o gateway falhar)
+        const geminiKey = process.env["GEMINI_API_KEY"];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let geminiModel: any = null;
+        if (geminiKey) {
+          const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
+          geminiModel = createGoogleGenerativeAI({ apiKey: geminiKey })(GEMINI_FALLBACK_MODEL);
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const makeStream = (model: any) =>
+          streamText({
+            model,
+            system: SYSTEM_PROMPT,
+            messages: modelMessages,
+            stopWhen: stepCountIs(50),
+            tools: {
             search_documents: tool({
               description:
                 "Busca trechos relevantes nos documentos/PDFs que o usuário enviou (livros de regras, suplementos, homebrew, lore). Use antes de responder perguntas sobre regras, classes, habilidades, equipamentos ou lore.",
@@ -195,10 +216,28 @@ export const Route = createFileRoute("/api/chat")({
               },
             }),
           },
-        });
+          });
 
-        return result.toUIMessageStreamResponse({
+        const stream = createUIMessageStream({
           originalMessages: messages,
+          execute: async ({ writer }) => {
+            let wroteAny = false;
+            try {
+              const primary = makeStream(gateway(CHAT_MODEL));
+              for await (const chunk of primary.toUIMessageStream()) {
+                wroteAny = true;
+                writer.write(chunk);
+              }
+            } catch (error) {
+              // Só faz fallback se nada foi enviado ainda e a chave do Gemini existe
+              if (wroteAny || !geminiModel) throw error;
+              console.error("Gateway falhou, usando Gemini como fallback:", error);
+              const fallback = makeStream(geminiModel);
+              for await (const chunk of fallback.toUIMessageStream()) {
+                writer.write(chunk);
+              }
+            }
+          },
           onFinish: async ({ responseMessage }) => {
             const text = responseMessage.parts
               .filter((p): p is { type: "text"; text: string } => p.type === "text")
@@ -227,6 +266,8 @@ export const Route = createFileRoute("/api/chat")({
             }
           },
         });
+
+        return createUIMessageStreamResponse({ stream });
       },
     },
   },
