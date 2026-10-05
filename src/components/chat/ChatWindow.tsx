@@ -1,0 +1,136 @@
+import { useEffect, useMemo, useRef } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import ReactMarkdown from "react-markdown";
+import { BookOpen, Dices, Globe, Loader2, Wrench } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { ChatComposer } from "./ChatComposer";
+
+function ToolBadge({ part }: { part: Record<string, unknown> }) {
+  const name = String(part.type ?? "").replace("tool-", "");
+  const state = String(part.state ?? "");
+  const done = state === "output-available";
+  const label =
+    name === "search_documents"
+      ? "Consultando seus documentos"
+      : name === "search_web"
+        ? "Pesquisando na web"
+        : name === "roll_dice"
+          ? "Rolando dados"
+          : name;
+  const Icon = name === "search_documents" ? BookOpen : name === "search_web" ? Globe : name === "roll_dice" ? Dices : Wrench;
+  return (
+    <div className="my-1 flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-1.5 text-xs text-muted-foreground">
+      {done ? <Icon className="size-3.5 text-primary" /> : <Loader2 className="size-3.5 animate-spin text-primary" />}
+      {label}
+      {done ? "" : "..."}
+    </div>
+  );
+}
+
+export function ChatWindow({
+  threadId,
+  initialMessages,
+  pendingMessage,
+}: {
+  threadId: string;
+  initialMessages: UIMessage[];
+  pendingMessage?: string | null;
+}) {
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        body: { threadId },
+        headers: async () => {
+          const { data } = await supabase.auth.getSession();
+          return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+        },
+      }),
+    [threadId],
+  );
+
+  const { messages, sendMessage, status, stop, error } = useChat({
+    id: threadId,
+    transport,
+    messages: initialMessages,
+  });
+
+  const busy = status === "submitted" || status === "streaming";
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const sentPending = useRef(false);
+
+  // Envia a mensagem pendente vinda da tela inicial
+  useEffect(() => {
+    if (pendingMessage && !sentPending.current) {
+      sentPending.current = true;
+      sendMessage({ text: pendingMessage });
+    }
+  }, [pendingMessage, sendMessage]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, status]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
+          {messages.length === 0 && !busy && (
+            <p className="py-16 text-center text-sm text-muted-foreground">Envie uma mensagem para começar.</p>
+          )}
+          {messages.map((m) => (
+            <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+              {m.role === "user" ? (
+                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">
+                  {m.parts
+                    .filter((p): p is { type: "text"; text: string } => p.type === "text")
+                    .map((p, i) => (
+                      <p key={i} className="whitespace-pre-wrap">
+                        {p.text}
+                      </p>
+                    ))}
+                </div>
+              ) : (
+                <div className="max-w-[92%] text-sm text-foreground">
+                  {m.parts.map((p, i) => {
+                    if (p.type === "text") {
+                      return (
+                        <div
+                          key={i}
+                          className="prose prose-sm prose-invert max-w-none prose-headings:font-display prose-a:text-primary prose-strong:text-foreground"
+                        >
+                          <ReactMarkdown>{p.text}</ReactMarkdown>
+                        </div>
+                      );
+                    }
+                    if (p.type.startsWith("tool-")) {
+                      return <ToolBadge key={i} part={p as unknown as Record<string, unknown>} />;
+                    }
+                    return null;
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+          {status === "submitted" && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin text-primary" /> Consultando o grimório...
+            </div>
+          )}
+          {error && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+              Algo deu errado ao gerar a resposta. Tente enviar novamente.
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+      <div className="border-t border-border bg-background px-4 py-3">
+        <div className="mx-auto w-full max-w-3xl">
+          <ChatComposer onSubmit={(text) => sendMessage({ text })} onStop={stop} busy={busy} />
+        </div>
+      </div>
+    </div>
+  );
+}
