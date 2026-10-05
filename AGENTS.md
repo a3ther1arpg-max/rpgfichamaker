@@ -15,7 +15,7 @@
 - Chat streaming: rota de servidor `src/routes/api/chat.ts` (não createServerFn) — precisa de stream; auth via bearer token verificado com supabaseAdmin.
 - Modelo de chat: `google/gemini-3.8-flash` via Lovable AI Gateway (Chat Completions, provider `createOpenAICompatible` name "lovable") — o usuário pediu Gemini explicitamente.
 - Embeddings: `google/gemini-embedding-2` com 1536 dimensões; coluna `document_chunks.embedding vector(1536)` e função `match_chunks`. Não mudar dimensões sem re-embedar tudo.
-- PDF: lido no navegador (`src/lib/ingest.client.ts`, pdf.js em worker) porque livros de 100MB+ estouram a memória do servidor; o servidor (`src/lib/documents.functions.ts`) só recebe lotes de texto para embeddings e PDFs pequenos (pdf-lib) de páginas digitalizadas para OCR. Progresso em `documents.progress`.
+- PDF: lido no navegador (`src/lib/pdf-ingest.ts (não usar sufixo .client: bloqueado no build do servidor)`, pdf.js em worker) porque livros de 100MB+ estouram a memória do servidor; o servidor (`src/lib/documents.functions.ts`) só recebe lotes de texto para embeddings e PDFs pequenos (pdf-lib) de páginas digitalizadas para OCR. Progresso em `documents.progress`.
 - Fichas: modelo e regras em `src/lib/sheets.ts` (compartilhado cliente/servidor); a tool `create_character_sheet` valida/corrige e salva em `characters.data`. Citações e fichas de cada resposta ficam em `messages.sources` e voltam como `metadata` da mensagem.
 - Busca web: DuckDuckGo HTML scraping em `src/lib/websearch.server.ts` (sem chave). Ponto de integração Tavily: substituir `searchWeb` lendo `process.env.TAVILY_API_KEY`.
 - Server functions com auth usam `requireSupabaseAuth` (middleware gerado); `src/start.ts` já registra `attachSupabaseAuth`.
