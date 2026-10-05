@@ -3,7 +3,7 @@
 MVP aprovado: chat com IA em tópicos + upload de documentos (RAG) + busca web desde o início.
 
 ## Em andamento
-- [ ] Design system (dark temático RPG)
+- [ ] Design system: preto + bordô/carmesim, UI em pt-BR
 - [ ] Auth (email/senha + Google)
 - [ ] Schema: profiles, projects, documents, document_chunks (pgvector), threads, messages, characters
 - [ ] Storage bucket privado para PDFs
