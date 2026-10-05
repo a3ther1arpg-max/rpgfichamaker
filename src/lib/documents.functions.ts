@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
 
 /**
  * O PDF é lido no navegador (livros de 100MB+ não cabem na memória do servidor).
@@ -8,11 +10,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
  * em PDFs pequenos para OCR.
  */
 
-async function assertOwner(
-  supabase: { from: (t: "documents") => any },
-  documentId: string,
-  userId: string,
-) {
+async function assertOwner(supabase: SupabaseClient<Database>, documentId: string, userId: string) {
   const { data } = await supabase.from("documents").select("id").eq("id", documentId).eq("user_id", userId).maybeSingle();
   if (!data) throw new Error("Documento não encontrado.");
 }
