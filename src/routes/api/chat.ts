@@ -215,10 +215,28 @@ export const Route = createFileRoute("/api/chat")({
               },
             }),
           },
-        });
+          });
 
-        return result.toUIMessageStreamResponse({
+        const stream = createUIMessageStream({
           originalMessages: messages,
+          execute: async ({ writer }) => {
+            let wroteAny = false;
+            try {
+              const primary = makeStream(gateway(CHAT_MODEL));
+              for await (const chunk of primary.toUIMessageStream()) {
+                wroteAny = true;
+                writer.write(chunk);
+              }
+            } catch (error) {
+              // Só faz fallback se nada foi enviado ainda e a chave do Gemini existe
+              if (wroteAny || !geminiModel) throw error;
+              console.error("Gateway falhou, usando Gemini como fallback:", error);
+              const fallback = makeStream(geminiModel);
+              for await (const chunk of fallback.toUIMessageStream()) {
+                writer.write(chunk);
+              }
+            }
+          },
           onFinish: async ({ responseMessage }) => {
             const text = responseMessage.parts
               .filter((p): p is { type: "text"; text: string } => p.type === "text")
