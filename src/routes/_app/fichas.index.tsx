@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { Plus, ScrollText } from "lucide-react";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, ScrollText, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { KIND_LABEL, SYSTEM_LABEL, normalizeSheet, validateSheet, type SystemId } from "@/lib/sheets";
 
@@ -21,6 +22,7 @@ export const Route = createFileRoute("/_app/fichas/")({
 
 function FichasPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["characters"],
     queryFn: async () => {
@@ -32,6 +34,27 @@ function FichasPage() {
       return data;
     },
   });
+
+  // Atualização em tempo real (fichas criadas pelo chat aparecem na hora)
+  useEffect(() => {
+    const channel = supabase
+      .channel("characters-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "characters" }, () => {
+        queryClient.invalidateQueries({ queryKey: ["characters"] });
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [queryClient]);
+
+  async function remove(id: string, name: string) {
+    if (!confirm(`Excluir a ficha "${name}"? Esta ação não pode ser desfeita.`)) return;
+    queryClient.setQueryData(["characters"], (old: typeof rows | undefined) => old?.filter((r) => r.id !== id));
+    const { error } = await supabase.from("characters").delete().eq("id", id);
+    if (error) alert(`Falha ao excluir: ${error.message}`);
+    queryClient.invalidateQueries({ queryKey: ["characters"] });
+  }
 
   async function create(system: SystemId) {
     const { data: u } = await supabase.auth.getUser();
@@ -71,7 +94,8 @@ function FichasPage() {
           {rows.map((r) => {
             const s = normalizeSheet(r.data);
             return (
-              <Link key={r.id} to="/fichas/$id" params={{ id: r.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-primary">
+              <div key={r.id} className="group flex items-center gap-2 rounded-xl border border-border bg-card pr-2 transition-colors hover:border-primary">
+              <Link to="/fichas/$id" params={{ id: r.id }} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
                 <ScrollText className="size-6 shrink-0 text-primary" />
                 <div className="min-w-0">
                   <div className="truncate font-display font-semibold text-foreground">{r.name}</div>
@@ -81,6 +105,15 @@ function FichasPage() {
                   </div>
                 </div>
               </Link>
+              <button
+                onClick={() => remove(r.id, r.name)}
+                className="shrink-0 rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
+                aria-label={`Excluir ${r.name}`}
+                title="Excluir ficha"
+              >
+                <Trash2 className="size-4" />
+              </button>
+              </div>
             );
           })}
         </div>

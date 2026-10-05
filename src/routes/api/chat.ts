@@ -18,7 +18,8 @@ Você é um agente: use suas ferramentas ativamente antes de responder.
 - Use search_documents para consultar os livros e documentos que o usuário enviou (regras, classes, habilidades, equipamentos, lore). Esta é a fonte de maior prioridade.
 - Use search_web quando a informação não estiver nos documentos ou quando o usuário pedir algo de um sistema sem documentos enviados.
 - Use roll_dice quando o usuário pedir rolagens de dados.
-- Use create_character_sheet SEMPRE que criar um personagem, NPC ou criatura: a ferramenta valida a ficha pelas regras do sistema, corrige o que for derivado (PV, PE, SAN, PM) e salva a ficha visual editável. Depois explique as escolhas e as correções/erros retornados. Se houver erros, corrija e chame a ferramenta de novo.
+- Use create_character_sheet SEMPRE que criar um personagem, NPC ou criatura: a ferramenta valida a ficha pelas regras do sistema e corrige o que for derivado (PV, PE, SAN, PM). Depois explique as escolhas e as correções/erros retornados. Se houver erros, corrija e chame a ferramenta de novo.
+- Parâmetro save: use save=true SOMENTE quando o usuário pedir para salvar/guardar a ficha (ex.: "salva", "guarda nas fichas"). Caso contrário use save=false — o app mostra um botão "Salvar em Fichas". Se o usuário pedir depois para salvar uma ficha já mostrada, chame a ferramenta de novo com os mesmos dados e save=true. Ao salvar, avise que ela está na aba Fichas.
 
 Regras de Ordem Paranormal: classes Combatente/Especialista/Ocultista; NEX de 5% a 99% em passos de 5; atributos AGI FOR INT PRE VIG começam em 1, +4 pontos (um pode ir a 0 para ganhar +1), máximo 3 na criação, +1 ponto em NEX 20/50/80/95, máximo 5; Defesa 10+AGI; graus de perícia Treinado, Veterano (NEX 35%), Expert (NEX 70%); rituais de 2º círculo em NEX 25%, 3º em 55%, 4º em 85%.
 Regras de Tormenta20: atributos FOR DES CON INT SAB CAR como modificadores; nível 1 a 20; raça, origem e classe obrigatórias; Defesa 10+DES+armadura.
@@ -158,8 +159,9 @@ export const Route = createFileRoute("/api/chat")({
             }),
             create_character_sheet: tool({
               description:
-                "Cria, valida (regras de Ordem Paranormal / Tormenta20) e salva uma ficha visual editável de personagem, NPC ou criatura. Retorna a ficha corrigida e a lista de problemas encontrados.",
+                "Cria, valida (regras de Ordem Paranormal / Tormenta20) e opcionalmente salva uma ficha visual editável de personagem, NPC ou criatura. Retorna a ficha corrigida e a lista de problemas encontrados.",
               inputSchema: z.object({
+                save: z.boolean().describe("true somente se o usuário pediu para salvar a ficha na aba Fichas"),
                 system: z.string().describe("ordem, t20 ou outro"),
                 kind: z.string().describe("character, npc ou creature"),
                 name: z.string(),
@@ -188,15 +190,17 @@ export const Route = createFileRoute("/api/chat")({
                 history: z.string().optional(),
                 notes: z.string().optional(),
               }),
-              execute: async (input) => {
+              execute: async ({ save, ...input }) => {
                 const { sheet, issues } = validateSheet(normalizeSheet(input));
+                const summary = { name: sheet.name, system: sheet.system, kind: sheet.kind, level: sheet.level, issues };
+                if (!save) return { ...summary, saved: false, draft: sheet };
                 const { data: row, error } = await supabaseAdmin
                   .from("characters")
                   .insert({ user_id: userId, thread_id: threadId, name: sheet.name, system: sheet.system, kind: sheet.kind, data: sheet as never })
                   .select("id")
                   .single();
                 if (error) return { error: `Falha ao salvar: ${error.message}`, issues };
-                return { id: row.id, name: sheet.name, system: sheet.system, kind: sheet.kind, level: sheet.level, issues };
+                return { ...summary, id: row.id, saved: true };
               },
             }),
             roll_dice: tool({
@@ -249,7 +253,7 @@ export const Route = createFileRoute("/api/chat")({
               const out = p["output"] as Record<string, unknown> | undefined;
               if (p["state"] !== "output-available" || !out) continue;
               if (p["type"] === "tool-search_documents") citations.push(...((out["results"] as unknown[]) ?? []));
-              if (p["type"] === "tool-create_character_sheet" && out["id"]) sheets.push(out);
+              if (p["type"] === "tool-create_character_sheet" && (out["id"] || out["draft"])) sheets.push(out);
             }
             if (text || sheets.length) {
               const { error } = await supabaseAdmin.from("messages").insert({
