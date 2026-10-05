@@ -17,10 +17,11 @@ MVP: chat com IA em tópicos + upload de documentos (RAG) + busca web. UI pt-BR,
 - [ ] Testar fluxo completo logado: criar tópico, enviar mensagem, upload de PDF, resposta com RAG
 
 ## Depois do MVP
-- [ ] Gerador de fichas/NPCs com ficha visual editável + exportação PDF
+- [x] Gerador de fichas/NPCs via IA com validação (Ordem/T20) + ficha visual editável (/fichas)
+- [ ] Exportação de fichas em PDF
 - [ ] Projetos/campanhas com escopo de documentos e memória
 - [ ] Visibilidade de documentos (público/GM/secreto) — coluna já existe, falta enforcement no RAG
 - [ ] Documentos compartilháveis entre usuários (hoje são privados por usuário)
-- [ ] OCR para PDFs digitalizados (worker externo — ver brief)
+- [x] OCR para PDFs digitalizados (Gemini multimodal, até 120 páginas digitalizadas por arquivo)
 - [ ] Modos de uso (CHARACTER, NPC, GM, LORE...)
-- [ ] Citações clicáveis com visualizador de trecho
+- [x] Citações clicáveis com visualizador de trecho e abertura do PDF na página
