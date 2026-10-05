@@ -77,13 +77,45 @@ function toBase64(bytes: Uint8Array): Promise<string> {
   });
 }
 
-const CHUNK_BATCH = 50;
+const CHUNK_BATCH = 150;
 const EMBED_CONCURRENCY = 4;
 const OCR_GROUP = 3;
 const OCR_CONCURRENCY = 3;
 
-export async function ingestPdf(documentId: string, source: Blob) {
+/** Mantém a fila de embeddings do servidor andando enquanto a aba está aberta. */
+let pumping = false;
+export async function pumpEmbeddingQueue() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (let i = 0; i < 500; i++) {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) break;
+      const res = await fetch("/api/public/embed-queue", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+      });
+      if (!res.ok) break;
+      const json = (await res.json()) as { remaining: number; rateLimited: boolean; failure: string | null };
+      if (json.remaining === 0) break;
+      if (json.failure) break;
+      if (json.rateLimited) await new Promise((r) => setTimeout(r, 20_000));
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+/** Um PDF lido por vez (livros grandes ocupam muita memória); os demais esperam na fila. */
+let extractionChain: Promise<void> = Promise.resolve();
+
+export function ingestPdf(documentId: string, source: Blob) {
   if (jobs.has(documentId)) return;
+  setJob(documentId, { phase: "Na fila", progress: 0 });
+  extractionChain = extractionChain.then(() => runIngest(documentId, source)).catch(() => {});
+}
+
+async function runIngest(documentId: string, source: Blob) {
   setJob(documentId, { phase: "Lendo o PDF", progress: 1 });
 
   let lastDbUpdate = 0;
@@ -117,9 +149,9 @@ export async function ingestPdf(documentId: string, source: Blob) {
     const waiters: (() => void)[] = [];
 
     const progressNow = () => {
-      const units = numPages + ocrTotal * 3 + Math.max(totalBatches, 1) * 2;
-      const done = extracted + ocrDone * 3 + doneBatches * 2;
-      return Math.min(99, 2 + (done / units) * 97);
+      const units = numPages + ocrTotal * 3 + Math.max(totalBatches, 1);
+      const done = extracted + ocrDone * 3 + doneBatches;
+      return Math.min(40, 1 + (done / units) * 39);
     };
 
     // Envia trechos com concorrência limitada enquanto a extração continua
@@ -189,7 +221,7 @@ export async function ingestPdf(documentId: string, source: Blob) {
       });
     }
 
-    reportProgress(progressNow(), "Gerando índice de busca");
+    reportProgress(progressNow(), "Salvando trechos");
     await Promise.all(pending);
 
     if (chunkIndex === 0) {
@@ -202,8 +234,9 @@ export async function ingestPdf(documentId: string, source: Blob) {
         : null;
     await supabase
       .from("documents")
-      .update({ status: "ready", progress: 100, page_count: numPages, error: note })
+      .update({ extracted: true, progress: 40, page_count: numPages, error: note })
       .eq("id", documentId);
+    void pumpEmbeddingQueue();
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro desconhecido ao processar o PDF.";
     await supabase.from("documents").update({ status: "error", error: message }).eq("id", documentId);

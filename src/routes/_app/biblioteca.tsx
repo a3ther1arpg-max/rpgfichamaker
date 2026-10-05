@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, BookOpen, FileText, Loader2, RotateCw, Send, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { ingestPdf, isIngesting, useIngestJobs } from "@/lib/pdf-ingest";
+import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs } from "@/lib/pdf-ingest";
 
 export const Route = createFileRoute("/_app/biblioteca")({
   ssr: false,
@@ -40,7 +40,7 @@ function BibliotecaPage() {
   const queryClient = useQueryClient();
   const jobs = useIngestJobs();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [selected, setSelected] = useState<File | null>(null);
+  const [selected, setSelected] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [category, setCategory] = useState("rulebook");
@@ -51,7 +51,7 @@ function BibliotecaPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("documents")
-        .select("id, title, system, category, status, progress, page_count, error, storage_path, created_at")
+        .select("id, title, system, category, status, progress, page_count, error, storage_path, created_at, extracted")
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -71,20 +71,36 @@ function BibliotecaPage() {
     };
   }, [queryClient]);
 
-  function pick(file: File | undefined) {
+  // Continua a indexação em segundo plano de documentos já lidos
+  const hasIndexing = documents.some((d) => d.status === "processing" && d.extracted);
+  useEffect(() => {
+    if (hasIndexing) void pumpEmbeddingQueue();
+  }, [hasIndexing]);
+
+  function pick(list: FileList | null | undefined) {
     setUploadError(null);
+    const files = Array.from(list ?? []);
     if (fileRef.current) fileRef.current.value = "";
-    if (!file) return;
-    if (file.type !== "application/pdf") return setUploadError("Por enquanto apenas PDFs são suportados.");
-    if (file.size > MAX_SIZE) return setUploadError("O arquivo excede o limite de 1GB.");
-    setSelected(file);
+    const ok: File[] = [];
+    for (const file of files) {
+      if (file.type !== "application/pdf") setUploadError(`"${file.name}" não é PDF e foi ignorado.`);
+      else if (file.size > MAX_SIZE) setUploadError(`"${file.name}" excede o limite de 1GB.`);
+      else ok.push(file);
+    }
+    setSelected((prev) => [...prev, ...ok]);
   }
 
   async function send() {
-    if (!selected) return;
-    const file = selected;
+    if (selected.length === 0) return;
+    const files = selected;
     setUploading(true);
     setUploadError(null);
+    setSelected([]);
+    await Promise.all(files.map((f) => sendOne(f)));
+    setUploading(false);
+  }
+
+  async function sendOne(file: File) {
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData.user) throw new Error("Sessão expirada. Entre novamente.");
@@ -102,7 +118,6 @@ function BibliotecaPage() {
         .select("id")
         .single();
       if (insertError) throw insertError;
-      setSelected(null);
 
       // Envio do arquivo e leitura do texto acontecem ao mesmo tempo
       const upload = supabase.storage
@@ -118,8 +133,6 @@ function BibliotecaPage() {
       await upload;
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Falha no upload.");
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -171,32 +184,46 @@ function BibliotecaPage() {
             ref={fileRef}
             type="file"
             accept="application/pdf"
+            multiple
             className="hidden"
-            onChange={(e) => pick(e.target.files?.[0])}
+            onChange={(e) => pick(e.target.files)}
           />
-          {selected ? (
-            <div className="mt-3 flex items-center gap-3 rounded-lg border border-primary/50 bg-primary/5 px-4 py-3">
-              <FileText className="size-5 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{selected.name}</p>
-                <p className="text-xs text-muted-foreground">{formatSize(selected.size)}</p>
+          {selected.length > 0 ? (
+            <div className="mt-3 space-y-2 rounded-lg border border-primary/50 bg-primary/5 px-4 py-3">
+              {selected.map((f, i) => (
+                <div key={i} className="flex items-center gap-3">
+                  <FileText className="size-5 shrink-0 text-primary" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{f.name}</p>
+                    <p className="text-xs text-muted-foreground">{formatSize(f.size)}</p>
+                  </div>
+                  <button
+                    onClick={() => setSelected((prev) => prev.filter((_, j) => j !== i))}
+                    disabled={uploading}
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Remover arquivo"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              ))}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  className="rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-primary"
+                >
+                  Adicionar mais
+                </button>
+                <button
+                  onClick={send}
+                  disabled={uploading}
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {uploading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                  Enviar {selected.length > 1 ? `${selected.length} arquivos` : ""}
+                </button>
               </div>
-              <button
-                onClick={() => setSelected(null)}
-                disabled={uploading}
-                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                aria-label="Remover arquivo"
-              >
-                <X className="size-4" />
-              </button>
-              <button
-                onClick={send}
-                disabled={uploading}
-                className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              >
-                {uploading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                Enviar
-              </button>
             </div>
           ) : (
             <button
@@ -205,17 +232,17 @@ function BibliotecaPage() {
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                pick(e.dataTransfer.files?.[0]);
+                pick(e.dataTransfer.files);
               }}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-4 py-6 text-sm font-medium text-foreground transition-colors hover:bg-primary/10 disabled:opacity-50"
             >
               {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4 text-primary" />}
-              {uploading ? "Enviando arquivo..." : "Escolher PDF (máx. 1GB)"}
+              {uploading ? "Enviando arquivo..." : "Escolher PDFs (vários de uma vez, máx. 1GB cada)"}
             </button>
           )}
           {uploadError && <p className="mt-2 text-sm text-destructive">{uploadError}</p>}
           <p className="mt-2 text-xs text-muted-foreground">
-            O PDF é lido no seu navegador — mantenha esta aba aberta até o documento ficar “Pronto”.
+            A leitura do PDF acontece nesta aba (um por vez). Depois que a barra passa de 40%, a indexação continua no servidor — pode fechar a aba.
           </p>
         </div>
 
@@ -233,7 +260,7 @@ function BibliotecaPage() {
             const job = jobs[doc.id];
             const active = !!job || isIngesting(doc.id);
             const progress = Math.round(job?.progress ?? doc.progress ?? 0);
-            const stalled = doc.status === "processing" && !active;
+            const stalled = doc.status === "processing" && !active && !doc.extracted;
             return (
               <div key={doc.id} className="rounded-xl border border-border bg-card px-4 py-3">
                 <div className="flex items-center gap-3">
@@ -281,7 +308,12 @@ function BibliotecaPage() {
                       <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {job?.phase ?? (stalled ? "Processamento interrompido — clique em Retomar." : "Processando em outra aba...")}
+                      {job?.phase ??
+                        (stalled
+                          ? "Leitura interrompida — clique em Retomar."
+                          : doc.extracted
+                            ? "Indexando em segundo plano — pode fechar a aba."
+                            : "Lendo em outra aba...")}
                     </p>
                   </div>
                 )}

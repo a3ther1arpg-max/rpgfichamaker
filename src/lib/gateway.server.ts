@@ -40,8 +40,34 @@ export function createGatewayProvider(initialRunId?: string) {
   return Object.assign(provider, { getRunId: runIdFetch.getRunId });
 }
 
-/** Gera embeddings via /v1/embeddings do gateway. */
-export async function embedTexts(texts: string[]): Promise<number[][]> {
+export class RateLimitError extends Error {}
+
+/** Mesmo modelo (gemini-embedding-2, 1536 dim) direto na API do Google com a chave do usuário. */
+async function embedViaGemini(texts: string[], key: string): Promise<number[][]> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:batchEmbedContents?key=${encodeURIComponent(key)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requests: texts.map((text) => ({
+          model: "models/gemini-embedding-2",
+          content: { parts: [{ text }] },
+          outputDimensionality: EMBEDDING_DIMENSIONS,
+        })),
+      }),
+    },
+  );
+  if (!response.ok) {
+    const body = await response.text();
+    const msg = `Gemini embeddings (${response.status}): ${body.slice(0, 200)}`;
+    throw response.status === 429 ? new RateLimitError(msg) : new Error(msg);
+  }
+  const json = (await response.json()) as { embeddings: { values: number[] }[] };
+  return json.embeddings.map((e) => e.values);
+}
+
+async function embedViaGateway(texts: string[]): Promise<number[][]> {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) throw new Error("LOVABLE_API_KEY não configurada no servidor.");
   const response = await fetch(`${GATEWAY_BASE_URL}/embeddings`, {
@@ -51,16 +77,29 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
       "Lovable-API-Key": apiKey,
       "X-Lovable-AIG-SDK": "fetch",
     },
-    body: JSON.stringify({
-      model: EMBEDDING_MODEL,
-      input: texts,
-      dimensions: EMBEDDING_DIMENSIONS,
-    }),
+    body: JSON.stringify({ model: EMBEDDING_MODEL, input: texts, dimensions: EMBEDDING_DIMENSIONS }),
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`Embeddings falharam (${response.status}): ${body.slice(0, 300)}`);
+    const msg = `Embeddings falharam (${response.status}): ${body.slice(0, 200)}`;
+    throw response.status === 429 ? new RateLimitError(msg) : new Error(msg);
   }
   const json = (await response.json()) as { data: { index: number; embedding: number[] }[] };
   return json.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+}
+
+/**
+ * Gera embeddings. Usa a chave Gemini do usuário primeiro (mesmo modelo/espaço vetorial)
+ * e o gateway como reserva. Lança RateLimitError se ambos estiverem limitados.
+ */
+export async function embedTexts(texts: string[]): Promise<number[][]> {
+  const geminiKey = process.env["GEMINI_API_KEY"];
+  if (geminiKey) {
+    try {
+      return await embedViaGemini(texts, geminiKey);
+    } catch (err) {
+      console.warn("Gemini embeddings falhou, usando gateway:", (err as Error).message);
+    }
+  }
+  return embedViaGateway(texts);
 }
