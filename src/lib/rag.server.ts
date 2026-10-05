@@ -43,3 +43,56 @@ export async function embedChunks(chunks: Chunk[], batchSize = 20): Promise<numb
   }
   return all;
 }
+
+/** Páginas com menos texto que isso são tratadas como digitalizadas (imagem). */
+export const SCANNED_PAGE_THRESHOLD = 40;
+/** Limite de páginas por processamento de OCR (evita estourar o tempo da requisição). */
+export const OCR_MAX_PAGES = 120;
+
+/**
+ * OCR de páginas digitalizadas: separa as páginas em PDFs pequenos (pdf-lib) e pede ao
+ * Gemini (multimodal) a transcrição fiel, página a página.
+ */
+export async function ocrPages(data: ArrayBuffer, pageNumbers: number[], groupSize = 4): Promise<PdfPage[]> {
+  const { PDFDocument } = await import("pdf-lib");
+  const { streamText } = await import("ai");
+  const { createGatewayProvider, CHAT_MODEL } = await import("./gateway.server");
+  const source = await PDFDocument.load(new Uint8Array(data), { ignoreEncryption: true });
+  const gateway = createGatewayProvider();
+  const out: PdfPage[] = [];
+
+  for (let i = 0; i < pageNumbers.length; i += groupSize) {
+    const group = pageNumbers.slice(i, i + groupSize);
+    const doc = await PDFDocument.create();
+    const copied = await doc.copyPages(source, group.map((p) => p - 1));
+    copied.forEach((p) => doc.addPage(p));
+    const bytes = await doc.save();
+
+    const result = streamText({
+      model: gateway(CHAT_MODEL),
+      maxRetries: 1,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `Este PDF contém ${group.length} página(s) digitalizada(s) de um livro de RPG (páginas originais: ${group.join(", ")}). Transcreva TODO o texto de cada página fielmente, em português, preservando tabelas como texto. Antes de cada página escreva exatamente "=== PÁGINA N ===" usando o número original. Não comente nem resuma.`,
+            },
+            { type: "file", data: bytes, mediaType: "application/pdf" },
+          ],
+        },
+      ],
+    });
+    const text = await result.text;
+    const parts = text.split(/===\s*P[ÁA]GINA\s*(\d+)\s*===/i);
+    if (parts.length > 1) {
+      for (let j = 1; j < parts.length; j += 2) {
+        out.push({ page: parseInt(parts[j] ?? "0", 10) || group[0]!, text: parts[j + 1] ?? "" });
+      }
+    } else if (text.trim()) {
+      out.push({ page: group[0]!, text });
+    }
+  }
+  return out;
+}
