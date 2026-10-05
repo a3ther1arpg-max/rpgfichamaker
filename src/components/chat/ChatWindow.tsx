@@ -116,7 +116,7 @@ export function ChatWindow({
                     const { citations, sheets } = collectExtras(m.parts as unknown as Record<string, unknown>[], m.metadata);
                     return (
                       <>
-                        <SheetCards sheets={sheets} />
+                        <SheetCards sheets={sheets} threadId={threadId} />
                         <CitationList citations={citations} />
                       </>
                     );

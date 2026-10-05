@@ -103,6 +103,7 @@ export type Database = {
           error: string | null
           id: string
           page_count: number | null
+          progress: number
           status: string
           storage_path: string
           system: string | null
@@ -116,6 +117,7 @@ export type Database = {
           error?: string | null
           id?: string
           page_count?: number | null
+          progress?: number
           status?: string
           storage_path: string
           system?: string | null
@@ -129,6 +131,7 @@ export type Database = {
           error?: string | null
           id?: string
           page_count?: number | null
+          progress?: number
           status?: string
           storage_path?: string
           system?: string | null

@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { BookOpen, ExternalLink, ScrollText } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpen, ExternalLink, Loader2, Save, ScrollText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { KIND_LABEL, SYSTEM_LABEL, type SheetKind, type SystemId } from "@/lib/sheets";
 
 export type Citation = { document_id?: string; title?: string; page?: number | null; source: string; content: string };
-export type SheetRef = { id: string; name: string; system: SystemId; kind: SheetKind; level: number; issues?: { level: string; message: string }[] };
+export type SheetRef = { id?: string; draft?: Record<string, unknown>; name: string; system: SystemId; kind: SheetKind; level: number; issues?: { level: string; message: string }[] };
 
 /** Junta citações e fichas a partir das ferramentas (ao vivo) ou da metadata salva (histórico). */
 export function collectExtras(parts: Record<string, unknown>[], metadata: unknown) {
@@ -16,7 +17,7 @@ export function collectExtras(parts: Record<string, unknown>[], metadata: unknow
     const out = p["output"] as Record<string, unknown> | undefined;
     if (p["state"] !== "output-available" || !out) continue;
     if (p["type"] === "tool-search_documents") citations.push(...((out["results"] as Citation[]) ?? []));
-    if (p["type"] === "tool-create_character_sheet" && out["id"]) sheets.push(out as unknown as SheetRef);
+    if (p["type"] === "tool-create_character_sheet" && (out["id"] || out["draft"])) sheets.push(out as unknown as SheetRef);
   }
   const meta = metadata as { citations?: Citation[]; sheets?: SheetRef[] } | undefined;
   if (citations.length === 0 && meta?.citations) citations.push(...meta.citations);
@@ -32,33 +33,97 @@ export function collectExtras(parts: Record<string, unknown>[], metadata: unknow
   return { citations: uniq, sheets };
 }
 
-export function SheetCards({ sheets }: { sheets: SheetRef[] }) {
+export function SheetCards({ sheets, threadId }: { sheets: SheetRef[]; threadId?: string }) {
   if (sheets.length === 0) return null;
   return (
     <div className="mt-3 space-y-2">
-      {sheets.map((s) => {
-        const errors = s.issues?.filter((i) => i.level === "erro").length ?? 0;
-        const fixes = s.issues?.filter((i) => i.level === "correção").length ?? 0;
-        return (
-          <Link
-            key={s.id}
-            to="/fichas/$id"
-            params={{ id: s.id }}
-            className="flex items-center gap-3 rounded-xl border border-primary/40 bg-card px-4 py-3 transition-colors hover:border-primary hover:bg-accent"
-          >
-            <ScrollText className="size-6 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-display font-semibold text-foreground">{s.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {KIND_LABEL[s.kind] ?? "Ficha"} · {SYSTEM_LABEL[s.system] ?? s.system} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}
-                {fixes > 0 && ` · ${fixes} correção(ões)`}
-                {errors > 0 && <span className="text-destructive"> · {errors} erro(s)</span>}
-              </div>
-            </div>
-            <span className="text-xs font-semibold text-primary">Abrir ficha →</span>
-          </Link>
-        );
-      })}
+      {sheets.map((s, i) => (
+        <SheetCard key={s.id ?? `draft-${i}-${s.name}`} sheet={s} threadId={threadId} />
+      ))}
+    </div>
+  );
+}
+
+function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string | undefined }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const errors = s.issues?.filter((i) => i.level === "erro").length ?? 0;
+  const fixes = s.issues?.filter((i) => i.level === "correção").length ?? 0;
+
+  // Rascunho já salvo antes (mesmo nome, mesmo tópico)?
+  const { data: existingId } = useQuery({
+    queryKey: ["draft-saved", threadId, s.name],
+    enabled: !s.id && !!threadId,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("characters")
+        .select("id")
+        .eq("thread_id", threadId!)
+        .eq("name", s.name)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return data?.id ?? null;
+    },
+  });
+  const id = s.id ?? savedId ?? existingId ?? null;
+
+  async function save() {
+    if (!s.draft) return;
+    setSaving(true);
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) return setSaving(false);
+    const { data, error } = await supabase
+      .from("characters")
+      .insert({ user_id: u.user.id, thread_id: threadId ?? null, name: s.name, system: s.system, kind: s.kind, data: s.draft as never })
+      .select("id")
+      .single();
+    setSaving(false);
+    if (error || !data) return alert(`Falha ao salvar: ${error?.message ?? ""}`);
+    setSavedId(data.id);
+    queryClient.invalidateQueries({ queryKey: ["characters"] });
+    navigate({ to: "/fichas/$id", params: { id: data.id } });
+  }
+
+  const body = (
+    <>
+      <ScrollText className="size-6 shrink-0 text-primary" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-display font-semibold text-foreground">{s.name}</div>
+        <div className="text-xs text-muted-foreground">
+          {KIND_LABEL[s.kind] ?? "Ficha"} · {SYSTEM_LABEL[s.system] ?? s.system} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}
+          {fixes > 0 && ` · ${fixes} correção(ões)`}
+          {errors > 0 && <span className="text-destructive"> · {errors} erro(s)</span>}
+        </div>
+      </div>
+    </>
+  );
+
+  if (id) {
+    return (
+      <Link
+        to="/fichas/$id"
+        params={{ id }}
+        className="flex items-center gap-3 rounded-xl border border-primary/40 bg-card px-4 py-3 transition-colors hover:border-primary hover:bg-accent"
+      >
+        {body}
+        <span className="text-xs font-semibold text-primary">Salva · Abrir ficha →</span>
+      </Link>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+      {body}
+      <button
+        onClick={save}
+        disabled={saving || !s.draft}
+        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      >
+        {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+        Salvar em Fichas
+      </button>
     </div>
   );
 }

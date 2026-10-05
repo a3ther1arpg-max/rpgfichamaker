@@ -15,6 +15,13 @@
       "when": 1791237743863,
       "tag": "0001_storage_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791242555402,
+      "tag": "0002_documents_progress_realtime",
+      "breakpoints": true
     }
   ]
 }
