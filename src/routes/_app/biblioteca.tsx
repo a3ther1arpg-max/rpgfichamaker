@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, BookOpen, FileText, Loader2, RotateCw, Send, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { ingestPdf, isIngesting, useIngestJobs } from "@/lib/ingest.client";
+import { ingestPdf, isIngesting, useIngestJobs } from "@/lib/pdf-ingest";
 
 export const Route = createFileRoute("/_app/biblioteca")({
   ssr: false,
