@@ -23,4 +23,4 @@
 - Mensagens pendentes da tela inicial passam via sessionStorage (`fichamaker:pending-message`) para a rota do tópico.
 
 - Tempo real: `documents` e `characters` estão na publicação realtime; as telas assinam mudanças e invalidam a query.
-- Fichas do chat: a tool `create_character_sheet` só grava quando `save=true` (usuário pediu); senão devolve `draft` e o cartão oferece "Salvar em Fichas".
+- Fichas do chat: a tool `create_character_sheet` só grava quando `save=true` (usuário pediu); senão devolve `draft` e o cartão oferece "Salvar em Fichas".- Embeddings em fila: o navegador só salva trechos sem embedding; `src/routes/api/public/embed-queue.ts` gera embeddings (chave GEMINI_API_KEY primeiro, gateway de reserva — mesmo modelo gemini-embedding-2) via RPCs claim_pending_chunks/set_chunk_embeddings; pg_cron por minuto (header x-queue-token guardado em app_secrets) mantém rodando com a aba fechada. PDFs são lidos um por vez no navegador.
