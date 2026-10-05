@@ -1,0 +1,313 @@
+// Modelo de ficha + regras de validação (Ordem Paranormal e Tormenta20).
+// Módulo compartilhado (navegador + servidor): sem dependências de servidor.
+
+export type SystemId = "ordem" | "t20" | "outro";
+export type SheetKind = "character" | "npc" | "creature";
+
+export type Named = { name: string; description?: string };
+export type Skill = { name: string; attribute?: string; grade?: string; bonus?: number };
+export type Attack = { name: string; test?: string; damage?: string; critical?: string; range?: string };
+export type Ritual = Named & { circle?: number; cost?: string; element?: string };
+export type Item = { name: string; quantity?: number; weight?: number; category?: string; notes?: string };
+
+export type Sheet = {
+  system: SystemId;
+  kind: SheetKind;
+  name: string;
+  concept?: string;
+  level: number; // NEX (%) em Ordem; nível em T20
+  className?: string;
+  trail?: string; // trilha (Ordem)
+  origin?: string;
+  race?: string;
+  deity?: string;
+  patent?: string; // patente (Ordem)
+  attributes: Record<string, number>;
+  pv: { current: number; max: number };
+  pe?: { current: number; max: number }; // Ordem
+  san?: { current: number; max: number }; // Ordem
+  pm?: { current: number; max: number }; // T20
+  defense: number;
+  displacement?: string;
+  skills: Skill[];
+  abilities: Named[];
+  rituals: Ritual[]; // rituais (Ordem) ou magias (T20)
+  attacks: Attack[];
+  inventory: Item[];
+  appearance?: string;
+  personality?: string;
+  history?: string;
+  notes?: string;
+};
+
+export type Issue = { level: "erro" | "aviso" | "correção"; message: string };
+
+export const SYSTEM_LABEL: Record<SystemId, string> = {
+  ordem: "Ordem Paranormal",
+  t20: "Tormenta20",
+  outro: "Outro sistema",
+};
+
+export const KIND_LABEL: Record<SheetKind, string> = {
+  character: "Personagem",
+  npc: "NPC",
+  creature: "Criatura",
+};
+
+export const ATTRS: Record<SystemId, { key: string; label: string }[]> = {
+  ordem: [
+    { key: "AGI", label: "Agilidade" },
+    { key: "FOR", label: "Força" },
+    { key: "INT", label: "Intelecto" },
+    { key: "PRE", label: "Presença" },
+    { key: "VIG", label: "Vigor" },
+  ],
+  t20: [
+    { key: "FOR", label: "Força" },
+    { key: "DES", label: "Destreza" },
+    { key: "CON", label: "Constituição" },
+    { key: "INT", label: "Inteligência" },
+    { key: "SAB", label: "Sabedoria" },
+    { key: "CAR", label: "Carisma" },
+  ],
+  outro: [
+    { key: "FOR", label: "Força" },
+    { key: "DES", label: "Destreza" },
+    { key: "CON", label: "Constituição" },
+    { key: "INT", label: "Inteligência" },
+    { key: "SAB", label: "Sabedoria" },
+    { key: "CAR", label: "Carisma" },
+  ],
+};
+
+// ---------- Ordem Paranormal ----------
+const OP_CLASSES: Record<string, { pv0: number; pvN: number; pe0: number; peN: number; san0: number; sanN: number }> = {
+  combatente: { pv0: 20, pvN: 4, pe0: 2, peN: 2, san0: 12, sanN: 3 },
+  especialista: { pv0: 16, pvN: 3, pe0: 3, peN: 3, san0: 16, sanN: 4 },
+  ocultista: { pv0: 12, pvN: 2, pe0: 4, peN: 4, san0: 20, sanN: 5 },
+};
+export const OP_NEX_VALUES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99];
+const OP_GRADES = ["destreinado", "treinado", "veterano", "expert"];
+
+/** Nível equivalente ao NEX (5% = 1 ... 99% = 20). */
+export function nexLevel(nex: number) {
+  if (nex >= 99) return 20;
+  return Math.max(1, Math.floor(nex / 5));
+}
+/** Pontos de atributo totais em Ordem: 4 iniciais + 1 em NEX 20/50/80/95 (+5 base de 1 cada). */
+function opAttrBudget(nex: number) {
+  return 5 + 4 + [20, 50, 80, 95].filter((n) => nex >= n).length;
+}
+
+// ---------- Tormenta20 ----------
+const T20_CLASSES: Record<string, { pv0: number; pvN: number; pm: number }> = {
+  arcanista: { pv0: 8, pvN: 2, pm: 6 },
+  barbaro: { pv0: 24, pvN: 6, pm: 3 },
+  bardo: { pv0: 12, pvN: 3, pm: 4 },
+  bucaneiro: { pv0: 16, pvN: 4, pm: 3 },
+  cacador: { pv0: 16, pvN: 4, pm: 4 },
+  cavaleiro: { pv0: 20, pvN: 5, pm: 3 },
+  clerigo: { pv0: 16, pvN: 4, pm: 5 },
+  druida: { pv0: 16, pvN: 4, pm: 4 },
+  guerreiro: { pv0: 20, pvN: 5, pm: 3 },
+  inventor: { pv0: 12, pvN: 3, pm: 4 },
+  ladino: { pv0: 12, pvN: 3, pm: 4 },
+  lutador: { pv0: 20, pvN: 5, pm: 3 },
+  nobre: { pv0: 16, pvN: 4, pm: 4 },
+  paladino: { pv0: 20, pvN: 5, pm: 3 },
+};
+
+function norm(s?: string) {
+  return (s ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+function findClass<T>(table: Record<string, T>, className?: string): T | undefined {
+  const n = norm(className);
+  const key = Object.keys(table).find((k) => n.includes(k));
+  return key ? table[key] : undefined;
+}
+function num(v: unknown, fallback = 0) {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
+  return Number.isFinite(n) ? n : fallback;
+}
+function arr<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : [];
+}
+function pool(v: unknown): { current: number; max: number } {
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const max = num(o["max"], num(o["current"]));
+    return { max, current: num(o["current"], max) };
+  }
+  const n = num(v);
+  return { current: n, max: n };
+}
+
+export function detectSystem(v: unknown): SystemId {
+  const n = norm(String(v ?? ""));
+  if (n.includes("ordem") || n === "op") return "ordem";
+  if (n.includes("tormenta") || n === "t20") return "t20";
+  return "outro";
+}
+
+/** Converte qualquer JSON (da IA ou do banco) em uma Sheet bem formada. */
+export function normalizeSheet(raw: unknown): Sheet {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const system = detectSystem(o["system"]);
+  const kindRaw = norm(String(o["kind"] ?? ""));
+  const kind: SheetKind = kindRaw.includes("npc") ? "npc" : kindRaw.includes("criatura") || kindRaw.includes("creature") || kindRaw.includes("ameaca") ? "creature" : "character";
+  const attrsIn = (o["attributes"] && typeof o["attributes"] === "object" ? o["attributes"] : {}) as Record<string, unknown>;
+  const attributes: Record<string, number> = {};
+  for (const { key } of ATTRS[system]) {
+    const found = Object.entries(attrsIn).find(([k]) => k.toUpperCase().startsWith(key));
+    attributes[key] = num(found?.[1], system === "ordem" ? 1 : 0);
+  }
+  return {
+    system,
+    kind,
+    name: String(o["name"] ?? "Sem nome"),
+    concept: o["concept"] ? String(o["concept"]) : undefined,
+    level: num(o["level"] ?? o["nex"], system === "ordem" ? 5 : 1),
+    className: o["className"] ? String(o["className"]) : o["class"] ? String(o["class"]) : undefined,
+    trail: o["trail"] ? String(o["trail"]) : undefined,
+    origin: o["origin"] ? String(o["origin"]) : undefined,
+    race: o["race"] ? String(o["race"]) : undefined,
+    deity: o["deity"] ? String(o["deity"]) : undefined,
+    patent: o["patent"] ? String(o["patent"]) : undefined,
+    attributes,
+    pv: pool(o["pv"]),
+    pe: system === "ordem" ? pool(o["pe"]) : undefined,
+    san: system === "ordem" ? pool(o["san"]) : undefined,
+    pm: system !== "ordem" ? pool(o["pm"]) : undefined,
+    defense: num(o["defense"], 10),
+    displacement: o["displacement"] ? String(o["displacement"]) : undefined,
+    skills: arr<Skill>(o["skills"]).filter((s) => s && s.name),
+    abilities: arr<Named>(o["abilities"]).filter((s) => s && s.name),
+    rituals: arr<Ritual>(o["rituals"] ?? o["spells"]).filter((s) => s && s.name),
+    attacks: arr<Attack>(o["attacks"]).filter((s) => s && s.name),
+    inventory: arr<Item>(o["inventory"]).filter((s) => s && s.name),
+    appearance: o["appearance"] ? String(o["appearance"]) : undefined,
+    personality: o["personality"] ? String(o["personality"]) : undefined,
+    history: o["history"] ? String(o["history"]) : undefined,
+    notes: o["notes"] ? String(o["notes"]) : undefined,
+  };
+}
+
+/** Valores derivados esperados pelas regras do sistema (null quando não aplicável). */
+export function derivedStats(s: Sheet) {
+  if (s.system === "ordem") {
+    const c = findClass(OP_CLASSES, s.className);
+    const lvl = nexLevel(s.level);
+    const VIG = s.attributes["VIG"] ?? 0;
+    const PRE = s.attributes["PRE"] ?? 0;
+    return {
+      pv: c ? c.pv0 + VIG + (lvl - 1) * (c.pvN + VIG) : null,
+      pe: c ? c.pe0 + PRE + (lvl - 1) * (c.peN + PRE) : null,
+      san: c ? c.san0 + (lvl - 1) * c.sanN : null,
+      pm: null,
+      defense: 10 + (s.attributes["AGI"] ?? 0),
+      peLimit: lvl,
+    };
+  }
+  if (s.system === "t20") {
+    const c = findClass(T20_CLASSES, s.className);
+    const CON = s.attributes["CON"] ?? 0;
+    const lvl = Math.max(1, s.level);
+    return {
+      pv: c ? c.pv0 + CON + (lvl - 1) * (c.pvN + CON) : null,
+      pe: null,
+      san: null,
+      pm: c ? c.pm * lvl : null,
+      defense: 10 + (s.attributes["DES"] ?? 0),
+      peLimit: null,
+    };
+  }
+  return { pv: null, pe: null, san: null, pm: null, defense: null, peLimit: null };
+}
+
+/**
+ * Valida a ficha e corrige automaticamente o que for derivado das regras.
+ * Fichas de criatura/NPC não recebem correção de recursos (podem seguir estatísticas livres).
+ */
+export function validateSheet(input: Sheet, opts: { autoFix?: boolean } = {}): { sheet: Sheet; issues: Issue[] } {
+  const autoFix = opts.autoFix ?? true;
+  const s: Sheet = JSON.parse(JSON.stringify(input));
+  const issues: Issue[] = [];
+  const isPc = s.kind === "character";
+
+  if (s.system === "ordem") {
+    if (!OP_NEX_VALUES.includes(s.level)) {
+      const fixed = OP_NEX_VALUES.reduce((a, b) => (Math.abs(b - s.level) < Math.abs(a - s.level) ? b : a));
+      issues.push({ level: "correção", message: `NEX ${s.level}% inválido; ajustado para ${fixed}%.` });
+      s.level = fixed;
+    }
+    if (isPc) {
+      if (!findClass(OP_CLASSES, s.className)) {
+        issues.push({ level: "erro", message: "Classe deve ser Combatente, Especialista ou Ocultista." });
+      }
+      const vals = Object.values(s.attributes);
+      const max = s.level >= 20 ? 5 : 3;
+      for (const [k, v] of Object.entries(s.attributes)) {
+        if (v > 5) issues.push({ level: "erro", message: `${k} ${v} acima do limite absoluto (5).` });
+        else if (s.level < 20 && v > 3) issues.push({ level: "erro", message: `${k} ${v} acima de 3 antes de NEX 20%.` });
+        if (v < 0) issues.push({ level: "erro", message: `${k} não pode ser negativo.` });
+      }
+      const zeros = vals.filter((v) => v === 0).length;
+      if (zeros > 1) issues.push({ level: "erro", message: "Apenas um atributo pode ser reduzido a 0." });
+      const total = vals.reduce((a, b) => a + b, 0);
+      const budget = opAttrBudget(s.level) + (zeros === 1 ? 1 : 0);
+      if (total > budget) issues.push({ level: "erro", message: `Atributos somam ${total}, máximo para NEX ${s.level}% é ${budget}.` });
+      else if (total < budget) issues.push({ level: "aviso", message: `Atributos somam ${total}; ainda há ${budget - total} ponto(s) a distribuir.` });
+      void max;
+      for (const sk of s.skills) {
+        if (sk.grade && !OP_GRADES.includes(norm(sk.grade))) {
+          issues.push({ level: "aviso", message: `Grau de perícia "${sk.grade}" desconhecido em ${sk.name}.` });
+        }
+        if (norm(sk.grade) === "veterano" && s.level < 35) issues.push({ level: "erro", message: `${sk.name}: grau Veterano exige NEX 35%.` });
+        if (norm(sk.grade) === "expert" && s.level < 70) issues.push({ level: "erro", message: `${sk.name}: grau Expert exige NEX 70%.` });
+      }
+      for (const r of s.rituals) {
+        const circle = num(r.circle, 1);
+        const maxCircle = s.level >= 85 ? 4 : s.level >= 55 ? 3 : s.level >= 25 ? 2 : 1;
+        if (circle > maxCircle) issues.push({ level: "erro", message: `Ritual ${r.name} (${circle}º círculo) exige NEX maior.` });
+      }
+    }
+  }
+
+  if (s.system === "t20") {
+    if (s.level < 1 || s.level > 20) {
+      const fixed = Math.min(20, Math.max(1, Math.round(s.level)));
+      issues.push({ level: "correção", message: `Nível ${s.level} inválido; ajustado para ${fixed}.` });
+      s.level = fixed;
+    }
+    if (isPc) {
+      if (!findClass(T20_CLASSES, s.className)) issues.push({ level: "aviso", message: `Classe "${s.className ?? "—"}" não reconhecida entre as classes básicas de Tormenta20.` });
+      if (!s.race) issues.push({ level: "aviso", message: "Raça não informada." });
+      if (!s.origin) issues.push({ level: "aviso", message: "Origem não informada." });
+      for (const [k, v] of Object.entries(s.attributes)) {
+        if (v < -2 || v > 10) issues.push({ level: "erro", message: `${k} ${v} fora de uma faixa plausível (-2 a +10).` });
+      }
+    }
+  }
+
+  const d = derivedStats(s);
+  if (isPc && autoFix) {
+    const fix = (label: string, p: { current: number; max: number } | undefined, expected: number | null) => {
+      if (!p || expected === null || p.max === expected) return;
+      issues.push({ level: "correção", message: `${label} máximo era ${p.max}; pelas regras é ${expected}.` });
+      p.max = expected;
+      if (p.current > expected || p.current === 0) p.current = expected;
+    };
+    fix("PV", s.pv, d.pv);
+    fix("PE", s.pe, d.pe);
+    fix("Sanidade", s.san, d.san);
+    fix("PM", s.pm, d.pm);
+    if (d.defense !== null && s.defense < d.defense) {
+      issues.push({ level: "aviso", message: `Defesa ${s.defense} abaixo do mínimo base (${d.defense}) — confira equipamento.` });
+    }
+  }
+  return { sheet: s, issues };
+}
