@@ -61,6 +61,7 @@ export type Database = {
       document_chunks: {
         Row: {
           chunk_index: number
+          claimed_at: string | null
           content: string
           document_id: string
           embedding: string | null
@@ -70,6 +71,7 @@ export type Database = {
         }
         Insert: {
           chunk_index: number
+          claimed_at?: string | null
           content: string
           document_id: string
           embedding?: string | null
@@ -79,6 +81,7 @@ export type Database = {
         }
         Update: {
           chunk_index?: number
+          claimed_at?: string | null
           content?: string
           document_id?: string
           embedding?: string | null
@@ -101,6 +104,7 @@ export type Database = {
           category: string
           created_at: string
           error: string | null
+          extracted: boolean
           id: string
           page_count: number | null
           progress: number
@@ -115,6 +119,7 @@ export type Database = {
           category?: string
           created_at?: string
           error?: string | null
+          extracted?: boolean
           id?: string
           page_count?: number | null
           progress?: number
@@ -129,6 +134,7 @@ export type Database = {
           category?: string
           created_at?: string
           error?: string | null
+          extracted?: boolean
           id?: string
           page_count?: number | null
           progress?: number
@@ -223,6 +229,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_pending_chunks: {
+        Args: { n: number }
+        Returns: {
+          content: string
+          document_id: string
+          id: string
+        }[]
+      }
       match_chunks: {
         Args: {
           match_count: number
@@ -236,6 +250,15 @@ export type Database = {
           similarity: number
           title: string
         }[]
+      }
+      refresh_document_progress: {
+        Args: { doc_ids: string[] }
+        Returns: undefined
+      }
+      release_chunks: { Args: { ids: string[] }; Returns: undefined }
+      set_chunk_embeddings: {
+        Args: { embs: string[]; ids: string[] }
+        Returns: undefined
       }
     }
     Enums: {
