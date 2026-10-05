@@ -1,6 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { streamText, tool, convertToModelMessages, stepCountIs, type UIMessage } from "ai";
+import {
+  streamText,
+  tool,
+  convertToModelMessages,
+  stepCountIs,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  type UIMessage,
+} from "ai";
 import { z } from "zod";
+
+const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
 
 const SYSTEM_PROMPT = `Você é o FichaMaker, um assistente de IA especializado em RPG de mesa (tabletop RPG). Você responde SEMPRE em português brasileiro.
 
