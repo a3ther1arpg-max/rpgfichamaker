@@ -44,7 +44,7 @@ export function SheetCards({ sheets, threadId }: { sheets: SheetRef[]; threadId?
   );
 }
 
-function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string }) {
+function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string | undefined }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);

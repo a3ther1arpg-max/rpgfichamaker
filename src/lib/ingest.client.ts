@@ -162,7 +162,8 @@ export async function ingestPdf(documentId: string, source: Blob) {
       }
       if (n % 5 === 0) reportProgress(progressNow(), `Lendo página ${n} de ${numPages}`);
     }
-    await pdf.destroy();
+    await pdf.cleanup();
+    void pdf.loadingTask.destroy();
 
     // OCR das páginas digitalizadas
     const toOcr = scanned.slice(0, OCR_MAX_PAGES);
