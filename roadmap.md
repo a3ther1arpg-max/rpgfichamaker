@@ -1,21 +1,26 @@
 # FichaMaker — Roadmap
 
-MVP aprovado: chat com IA em tópicos + upload de documentos (RAG) + busca web desde o início.
+MVP: chat com IA em tópicos + upload de documentos (RAG) + busca web. UI pt-BR, tema preto/bordô.
 
-## Em andamento
-- [ ] Design system: preto + bordô/carmesim, UI em pt-BR
-- [ ] Auth (email/senha + Google)
-- [ ] Schema: profiles, projects, documents, document_chunks (pgvector), threads, messages, characters
-- [ ] Storage bucket privado para PDFs
-- [ ] Chat em tópicos com rotas dedicadas (/chat/$threadId), streaming, histórico no banco
-- [ ] Server fn de chat: google/gemini-3.8-flash via AI Gateway, tools search_documents + search_web
-- [ ] Pipeline PDF: upload → extração de texto (unpdf) → chunking → embeddings (google/gemini-embedding-2) → pgvector
-- [ ] Busca web server-side (DuckDuckGo, sem chave; ponto de integração Tavily documentado)
+## Concluído
+- [x] Design system preto + bordô/carmesim (fontes Cinzel/Inter)
+- [x] Auth: email/senha + Google (conta obrigatória)
+- [x] Schema: profiles, threads, messages, documents, document_chunks (pgvector), characters
+- [x] Bucket privado de documentos com políticas por usuário
+- [x] Chat em tópicos com rotas dedicadas (/chat/$threadId), streaming, histórico no banco
+- [x] Agente Gemini com tools: search_documents (RAG), search_web, roll_dice
+- [x] Pipeline PDF: upload → extração (unpdf) → chunking → embeddings → pgvector
+- [x] Biblioteca com upload de PDF (máx 1GB), categoria e sistema
+- [x] Busca web server-side (DuckDuckGo; ponto de integração Tavily em websearch.server.ts)
+
+## Verificação pendente (precisa de conta real)
+- [ ] Testar fluxo completo logado: criar tópico, enviar mensagem, upload de PDF, resposta com RAG
 
 ## Depois do MVP
-- [ ] Gerador de fichas/NPCs com validação e ficha visual editável
+- [ ] Gerador de fichas/NPCs com ficha visual editável + exportação PDF
 - [ ] Projetos/campanhas com escopo de documentos e memória
-- [ ] Visibilidade de documentos (público/GM/secreto)
+- [ ] Visibilidade de documentos (público/GM/secreto) — coluna já existe, falta enforcement no RAG
+- [ ] Documentos compartilháveis entre usuários (hoje são privados por usuário)
+- [ ] OCR para PDFs digitalizados (worker externo — ver brief)
 - [ ] Modos de uso (CHARACTER, NPC, GM, LORE...)
-- [ ] Exportação de fichas (PDF/PNG/JSON)
 - [ ] Citações clicáveis com visualizador de trecho
