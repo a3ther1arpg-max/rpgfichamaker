@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_app/chat/$threadId")({
 
     const { data: rows } = await supabase
       .from("messages")
-      .select("id, role, content, created_at")
+      .select("id, role, content, sources, created_at")
       .eq("thread_id", params.threadId)
       .order("created_at", { ascending: true });
 
@@ -31,6 +31,7 @@ export const Route = createFileRoute("/_app/chat/$threadId")({
       id: r.id,
       role: r.role as "user" | "assistant",
       parts: [{ type: "text" as const, text: r.content }],
+      metadata: r.sources ?? undefined,
     }));
 
     return { thread, messages };
