@@ -96,10 +96,11 @@ export const Route = createFileRoute("/api/chat")({
 
         // Fallback opcional: Gemini direto com a chave do usuário (só usado se o gateway falhar)
         const geminiKey = process.env["GEMINI_API_KEY"];
-        let geminiModel: ReturnType<typeof gateway> | null = null;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let geminiModel: any = null;
         if (geminiKey) {
           const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
-          geminiModel = createGoogleGenerativeAI({ apiKey: geminiKey })(GEMINI_FALLBACK_MODEL) as typeof geminiModel;
+          geminiModel = createGoogleGenerativeAI({ apiKey: geminiKey })(GEMINI_FALLBACK_MODEL);
         }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
