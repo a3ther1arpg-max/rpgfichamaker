@@ -26,13 +26,13 @@ export const startIngest = createServerFn({ method: "POST" })
     if (delError) throw new Error(delError.message);
     const { error } = await supabase
       .from("documents")
-      .update({ status: "processing", progress: 0, error: null })
+      .update({ status: "processing", progress: 0, error: null, extracted: false })
       .eq("id", data.documentId);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
 
-/** Gera embeddings de um lote de trechos e salva. */
+/** Salva um lote de trechos (sem embedding). A fila do servidor gera os embeddings em segundo plano. */
 export const ingestChunks = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) =>
@@ -42,22 +42,19 @@ export const ingestChunks = createServerFn({ method: "POST" })
         chunks: z
           .array(z.object({ page: z.number().int(), chunkIndex: z.number().int(), content: z.string().min(1).max(5000) }))
           .min(1)
-          .max(100),
+          .max(200),
       })
       .parse(data),
   )
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     await assertOwner(supabase, data.documentId, userId);
-    const { embedChunks } = await import("./rag.server");
-    const embeddings = await embedChunks(data.chunks);
-    const rows = data.chunks.map((c, i) => ({
+    const rows = data.chunks.map((c) => ({
       document_id: data.documentId,
       user_id: userId,
       page: c.page,
       chunk_index: c.chunkIndex,
       content: c.content,
-      embedding: JSON.stringify(embeddings[i]),
     }));
     const { error } = await supabase.from("document_chunks").insert(rows);
     if (error) throw new Error(error.message);
