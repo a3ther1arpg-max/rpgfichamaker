@@ -134,7 +134,7 @@ export const Route = createFileRoute("/api/chat")({
               }),
               execute: async ({ expression }) => {
                 const match = expression.trim().match(/^(\d{1,2})d(\d{1,3})([+-]\d{1,3})?$/i);
-                if (!match) return { error: "Expressão inválida. Use o formato XdY+Z, ex.: 2d6+3." };
+                if (!match || !match[1] || !match[2]) return { error: "Expressão inválida. Use o formato XdY+Z, ex.: 2d6+3." };
                 const count = parseInt(match[1], 10);
                 const sides = parseInt(match[2], 10);
                 const modifier = match[3] ? parseInt(match[3], 10) : 0;

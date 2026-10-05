@@ -27,12 +27,12 @@ export async function searchWeb(query: string, maxResults = 6): Promise<WebResul
   const blockRegex = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g;
   let match: RegExpExecArray | null;
   while ((match = blockRegex.exec(html)) && results.length < maxResults) {
-    let href = decodeEntities(match[1]);
+    let href = decodeEntities(match[1] ?? "");
     // DDG envolve links em redirect: extrair uddg
     const uddg = href.match(/uddg=([^&]+)/);
-    if (uddg) href = decodeURIComponent(uddg[1]);
+    if (uddg?.[1]) href = decodeURIComponent(uddg[1]);
     results.push({
-      title: decodeEntities(match[2]).trim(),
+      title: decodeEntities(match[2] ?? "").trim(),
       url: href,
       snippet: decodeEntities(match[3] ?? "").trim(),
     });

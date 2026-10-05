@@ -7,8 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "./ChatComposer";
 
 function ToolBadge({ part }: { part: Record<string, unknown> }) {
-  const name = String(part.type ?? "").replace("tool-", "");
-  const state = String(part.state ?? "");
+  const name = String(part["type"] ?? "").replace("tool-", "");
+  const state = String(part["state"] ?? "");
   const done = state === "output-available";
   const label =
     name === "search_documents"
