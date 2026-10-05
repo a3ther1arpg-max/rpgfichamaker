@@ -48,13 +48,26 @@ export const processDocument = createServerFn({ method: "POST" })
         .download(doc.storage_path);
       if (downloadError || !file) throw new Error(downloadError?.message ?? "Falha ao baixar o arquivo.");
 
-      const { extractPdfPages, chunkPages, embedChunks } = await import("./rag.server");
-      const pages = await extractPdfPages(await file.arrayBuffer());
+      const { extractPdfPages, chunkPages, embedChunks, ocrPages, SCANNED_PAGE_THRESHOLD, OCR_MAX_PAGES } = await import("./rag.server");
+      const buffer = await file.arrayBuffer();
+      let pages = await extractPdfPages(buffer);
+
+      // OCR para páginas digitalizadas (sem texto selecionável)
+      const scanned = pages.filter((p) => p.text.replace(/\s+/g, "").length < SCANNED_PAGE_THRESHOLD).map((p) => p.page);
+      if (scanned.length > 0) {
+        if (scanned.length > OCR_MAX_PAGES) {
+          throw new Error(
+            `Este PDF tem ${scanned.length} páginas digitalizadas; o OCR suporta até ${OCR_MAX_PAGES} por arquivo. Divida o PDF em partes menores e envie novamente.`,
+          );
+        }
+        const ocr = await ocrPages(buffer, scanned);
+        const byPage = new Map(ocr.map((p) => [p.page, p.text]));
+        pages = pages.map((p) => (byPage.has(p.page) ? { page: p.page, text: byPage.get(p.page) ?? "" } : p));
+      }
+
       const chunks = chunkPages(pages);
       if (chunks.length === 0) {
-        throw new Error(
-          "Não foi possível extrair texto deste PDF. Se ele for digitalizado (imagem), o OCR ainda não está disponível — envie uma versão com texto selecionável.",
-        );
+        throw new Error("Não foi possível extrair texto deste PDF, nem com OCR. Verifique se o arquivo não está protegido ou corrompido.");
       }
 
       const embeddings = await embedChunks(chunks);

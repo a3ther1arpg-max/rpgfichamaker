@@ -2,7 +2,7 @@ import { createFileRoute, Link, Outlet, useNavigate, useParams } from "@tanstack
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BookOpen, Dices, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
+import { BookOpen, Dices, ScrollText, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { createThread, deleteThread } from "@/lib/threads.functions";
@@ -112,6 +112,14 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
           activeProps={{ className: "bg-accent" }}
         >
           <BookOpen className="size-4" /> Biblioteca
+        </Link>
+        <Link
+          to="/fichas"
+          onClick={onNavigate}
+          className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-sidebar-foreground transition-colors hover:bg-accent"
+          activeProps={{ className: "bg-accent" }}
+        >
+          <ScrollText className="size-4" /> Fichas
         </Link>
       </div>
 

@@ -8,6 +8,10 @@ Você é um agente: use suas ferramentas ativamente antes de responder.
 - Use search_documents para consultar os livros e documentos que o usuário enviou (regras, classes, habilidades, equipamentos, lore). Esta é a fonte de maior prioridade.
 - Use search_web quando a informação não estiver nos documentos ou quando o usuário pedir algo de um sistema sem documentos enviados.
 - Use roll_dice quando o usuário pedir rolagens de dados.
+- Use create_character_sheet SEMPRE que criar um personagem, NPC ou criatura: a ferramenta valida a ficha pelas regras do sistema, corrige o que for derivado (PV, PE, SAN, PM) e salva a ficha visual editável. Depois explique as escolhas e as correções/erros retornados. Se houver erros, corrija e chame a ferramenta de novo.
+
+Regras de Ordem Paranormal: classes Combatente/Especialista/Ocultista; NEX de 5% a 99% em passos de 5; atributos AGI FOR INT PRE VIG começam em 1, +4 pontos (um pode ir a 0 para ganhar +1), máximo 3 na criação, +1 ponto em NEX 20/50/80/95, máximo 5; Defesa 10+AGI; graus de perícia Treinado, Veterano (NEX 35%), Expert (NEX 70%); rituais de 2º círculo em NEX 25%, 3º em 55%, 4º em 85%.
+Regras de Tormenta20: atributos FOR DES CON INT SAB CAR como modificadores; nível 1 a 20; raça, origem e classe obrigatórias; Defesa 10+DES+armadura.
 
 Hierarquia de fontes:
 1. Documentos enviados pelo usuário (maior prioridade)
@@ -25,7 +29,7 @@ Ao criar personagens, NPCs ou criaturas:
 - Formate a ficha em markdown com seções claras.
 
 Citações: sempre indique a origem das informações:
-- [📖 Nome do Documento — p. X] para trechos dos PDFs do usuário
+- [📖 Nome do Documento — p. X] para trechos dos PDFs do usuário (o app mostra os trechos clicáveis abaixo da resposta)
 - [🌐 Fonte: nome do site] para buscas web
 - Deixe claro quando algo é criação sua (homebrew).
 
@@ -74,6 +78,7 @@ export const Route = createFileRoute("/api/chat")({
           });
         }
 
+        const { normalizeSheet, validateSheet } = await import("@/lib/sheets");
         const { createGatewayProvider, embedTexts, CHAT_MODEL } = await import("@/lib/gateway.server");
         const { searchWeb } = await import("@/lib/websearch.server");
         const gateway = createGatewayProvider();
@@ -83,7 +88,7 @@ export const Route = createFileRoute("/api/chat")({
           model: gateway(CHAT_MODEL),
           system: SYSTEM_PROMPT,
           messages: modelMessages,
-          stopWhen: stepCountIs(8),
+          stopWhen: stepCountIs(50),
           tools: {
             search_documents: tool({
               description:
@@ -103,7 +108,10 @@ export const Route = createFileRoute("/api/chat")({
                   return { results: [], note: "Nenhum trecho relevante encontrado nos documentos do usuário." };
                 }
                 return {
-                  results: data.map((r: { title: string; page: number | null; content: string; similarity: number }) => ({
+                  results: data.map((r: { document_id: string; title: string; page: number | null; content: string; similarity: number }) => ({
+                    document_id: r.document_id,
+                    title: r.title,
+                    page: r.page,
                     source: `${r.title}${r.page ? ` — p. ${r.page}` : ""}`,
                     content: r.content,
                     similarity: Math.round(r.similarity * 100) / 100,
@@ -125,6 +133,49 @@ export const Route = createFileRoute("/api/chat")({
                 } catch (error) {
                   return { results: [], note: error instanceof Error ? error.message : "Busca falhou" };
                 }
+              },
+            }),
+            create_character_sheet: tool({
+              description:
+                "Cria, valida (regras de Ordem Paranormal / Tormenta20) e salva uma ficha visual editável de personagem, NPC ou criatura. Retorna a ficha corrigida e a lista de problemas encontrados.",
+              inputSchema: z.object({
+                system: z.string().describe("ordem, t20 ou outro"),
+                kind: z.string().describe("character, npc ou creature"),
+                name: z.string(),
+                concept: z.string().optional(),
+                level: z.number().describe("NEX em % (Ordem) ou nível (T20)"),
+                className: z.string().optional(),
+                trail: z.string().optional().describe("Trilha (Ordem)"),
+                origin: z.string().optional(),
+                race: z.string().optional().describe("Raça (T20)"),
+                deity: z.string().optional(),
+                patent: z.string().optional().describe("Patente (Ordem)"),
+                attributes: z.record(z.string(), z.number()).describe("Ex.: {AGI:2,FOR:1,INT:3,PRE:2,VIG:1} ou {FOR:2,DES:1,CON:1,INT:0,SAB:1,CAR:-1}"),
+                pv: z.number(),
+                pe: z.number().optional().describe("Ordem"),
+                san: z.number().optional().describe("Ordem"),
+                pm: z.number().optional().describe("T20"),
+                defense: z.number(),
+                displacement: z.string().optional(),
+                skills: z.array(z.object({ name: z.string(), attribute: z.string().optional(), grade: z.string().optional(), bonus: z.number().optional() })),
+                abilities: z.array(z.object({ name: z.string(), description: z.string().optional() })),
+                rituals: z.array(z.object({ name: z.string(), circle: z.number().optional(), cost: z.string().optional(), element: z.string().optional(), description: z.string().optional() })).describe("Rituais (Ordem) ou magias (T20)"),
+                attacks: z.array(z.object({ name: z.string(), test: z.string().optional(), damage: z.string().optional(), critical: z.string().optional(), range: z.string().optional() })),
+                inventory: z.array(z.object({ name: z.string(), quantity: z.number().optional(), category: z.string().optional(), notes: z.string().optional() })),
+                appearance: z.string().optional(),
+                personality: z.string().optional(),
+                history: z.string().optional(),
+                notes: z.string().optional(),
+              }),
+              execute: async (input) => {
+                const { sheet, issues } = validateSheet(normalizeSheet(input));
+                const { data: row, error } = await supabaseAdmin
+                  .from("characters")
+                  .insert({ user_id: userId, thread_id: threadId, name: sheet.name, system: sheet.system, kind: sheet.kind, data: sheet as never })
+                  .select("id")
+                  .single();
+                if (error) return { error: `Falha ao salvar: ${error.message}`, issues };
+                return { id: row.id, name: sheet.name, system: sheet.system, kind: sheet.kind, level: sheet.level, issues };
               },
             }),
             roll_dice: tool({
@@ -153,11 +204,20 @@ export const Route = createFileRoute("/api/chat")({
               .filter((p): p is { type: "text"; text: string } => p.type === "text")
               .map((p) => p.text)
               .join("\n");
-            if (text) {
+            const citations: unknown[] = [];
+            const sheets: unknown[] = [];
+            for (const p of responseMessage.parts as unknown as Record<string, unknown>[]) {
+              const out = p["output"] as Record<string, unknown> | undefined;
+              if (p["state"] !== "output-available" || !out) continue;
+              if (p["type"] === "tool-search_documents") citations.push(...((out["results"] as unknown[]) ?? []));
+              if (p["type"] === "tool-create_character_sheet" && out["id"]) sheets.push(out);
+            }
+            if (text || sheets.length) {
               const { error } = await supabaseAdmin.from("messages").insert({
                 thread_id: threadId,
                 role: "assistant",
                 content: text,
+                sources: citations.length || sheets.length ? ({ citations, sheets } as never) : null,
               });
               if (error) console.error("Falha ao salvar resposta:", error.message);
               await supabaseAdmin

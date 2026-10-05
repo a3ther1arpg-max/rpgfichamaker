@@ -1,0 +1,301 @@
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, ArrowLeft, Check, Plus, Save, Trash2, Wand2, X } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
+
+export const Route = createFileRoute("/_app/fichas/$id")({
+  ssr: false,
+  head: () => ({
+    meta: [
+      { title: "Ficha — FichaMaker" },
+      { name: "description", content: "Ficha editável de personagem de RPG." },
+      { property: "og:title", content: "Ficha — FichaMaker" },
+      { property: "og:description", content: "Ficha editável de personagem de RPG." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: async ({ params }) => {
+    const { data } = await supabase.from("characters").select("id, data").eq("id", params.id).maybeSingle();
+    if (!data) throw notFound();
+    return { id: data.id, sheet: normalizeSheet(data.data) };
+  },
+  component: SheetPage,
+});
+
+const input = "w-full rounded-md border border-border bg-input/40 px-2 py-1 text-sm text-foreground focus:border-primary focus:outline-none";
+
+function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between border-b border-primary/30 pb-2">
+        <h2 className="font-display text-sm font-bold uppercase tracking-widest text-primary">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Field({ label, value, onChange, area }: { label: string; value?: string | undefined; onChange: (v: string) => void; area?: boolean }) {
+  return (
+    <label className="block">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+      {area ? (
+        <textarea className={`${input} min-h-20`} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input className={input} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </label>
+  );
+}
+
+function Pool({ label, pool, expected, onChange }: { label: string; pool: { current: number; max: number }; expected: number | null; onChange: (p: { current: number; max: number }) => void }) {
+  return (
+    <div className="rounded-lg border border-border bg-secondary/40 p-3 text-center">
+      <div className="text-[11px] font-bold uppercase tracking-widest text-primary">{label}</div>
+      <div className="mt-1 flex items-center justify-center gap-1">
+        <input type="number" className={`${input} w-16 text-center`} value={pool.current} onChange={(e) => onChange({ ...pool, current: Number(e.target.value) })} />
+        <span className="text-muted-foreground">/</span>
+        <input type="number" className={`${input} w-16 text-center`} value={pool.max} onChange={(e) => onChange({ ...pool, max: Number(e.target.value) })} />
+      </div>
+      {expected !== null && expected !== pool.max && <div className="mt-1 text-[11px] text-destructive">Regras: {expected}</div>}
+    </div>
+  );
+}
+
+type ListKey = "skills" | "abilities" | "rituals" | "attacks" | "inventory";
+
+function SheetPage() {
+  const loaded = Route.useLoaderData();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [s, setS] = useState<Sheet>(loaded.sheet);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const { issues } = useMemo(() => validateSheet(s, { autoFix: false }), [s]);
+  const d = useMemo(() => derivedStats(s), [s]);
+  const isOrdem = s.system === "ordem";
+
+  const set = (patch: Partial<Sheet>) => {
+    setSaved(false);
+    setS((prev) => ({ ...prev, ...patch }));
+  };
+  const setList = <K extends ListKey>(key: K, list: Sheet[K]) => set({ [key]: list } as Partial<Sheet>);
+  const updateItem = <K extends ListKey>(key: K, i: number, patch: Record<string, unknown>) =>
+    setList(key, (s[key] as unknown[]).map((x, j) => (j === i ? { ...(x as object), ...patch } : x)) as Sheet[K]);
+  const removeItem = <K extends ListKey>(key: K, i: number) => setList(key, (s[key] as unknown[]).filter((_, j) => j !== i) as Sheet[K]);
+  const addItem = <K extends ListKey>(key: K) => setList(key, [...(s[key] as unknown[]), { name: "" }] as Sheet[K]);
+
+  async function save() {
+    setSaving(true);
+    const { error } = await supabase
+      .from("characters")
+      .update({ name: s.name, system: s.system, kind: s.kind, data: s as never, updated_at: new Date().toISOString() })
+      .eq("id", loaded.id);
+    setSaving(false);
+    if (!error) {
+      setSaved(true);
+      qc.invalidateQueries({ queryKey: ["characters"] });
+    }
+  }
+  async function remove() {
+    if (!confirm("Excluir esta ficha?")) return;
+    await supabase.from("characters").delete().eq("id", loaded.id);
+    qc.invalidateQueries({ queryKey: ["characters"] });
+    navigate({ to: "/fichas" });
+  }
+
+  const listEditor = (key: ListKey, cols: { k: string; label: string; w?: string; num?: boolean }[]) => (
+    <div className="space-y-2">
+      {(s[key] as Record<string, unknown>[]).map((row, i) => (
+        <div key={i} className="flex items-start gap-2">
+          {cols.map((c) => (
+            <input
+              key={c.k}
+              placeholder={c.label}
+              type={c.num ? "number" : "text"}
+              className={`${input} ${c.w ?? "flex-1"}`}
+              value={(row[c.k] as string | number | undefined) ?? ""}
+              onChange={(e) => updateItem(key, i, { [c.k]: c.num ? Number(e.target.value) : e.target.value })}
+            />
+          ))}
+          <button onClick={() => removeItem(key, i)} className="p-1.5 text-muted-foreground hover:text-destructive" aria-label="Remover">
+            <X className="size-4" />
+          </button>
+        </div>
+      ))}
+      {(s[key] as unknown[]).length === 0 && <p className="text-sm text-muted-foreground">Nada aqui ainda.</p>}
+    </div>
+  );
+  const addBtn = (key: ListKey) => (
+    <button onClick={() => addItem(key)} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+      <Plus className="size-3.5" /> Adicionar
+    </button>
+  );
+
+  return (
+    <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
+      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
+        <Link to="/fichas" className="text-muted-foreground hover:text-foreground" aria-label="Voltar">
+          <ArrowLeft className="size-5" />
+        </Link>
+        <span className="truncate font-display font-semibold text-foreground">{s.name}</span>
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={() => set(validateSheet(s).sheet)}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+            title="Recalcula PV, PE, SAN e PM pelas regras"
+          >
+            <Wand2 className="size-4 text-primary" /> Aplicar regras
+          </button>
+          <button onClick={save} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+            {saved ? <Check className="size-4" /> : <Save className="size-4" />} {saved ? "Salvo" : saving ? "Salvando..." : "Salvar"}
+          </button>
+          <button onClick={remove} className="p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir ficha">
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6">
+        <div className="rounded-xl border border-primary/40 bg-card p-5">
+          <input className="w-full bg-transparent font-display text-3xl font-bold text-foreground text-glow-crimson focus:outline-none" value={s.name} onChange={(e) => set({ name: e.target.value })} />
+          <div className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
+            {KIND_LABEL[s.kind]} · {SYSTEM_LABEL[s.system]}
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{isOrdem ? "NEX" : "Nível"}</span>
+              {isOrdem ? (
+                <select className={input} value={s.level} onChange={(e) => set({ level: Number(e.target.value) })}>
+                  {OP_NEX_VALUES.map((n) => (
+                    <option key={n} value={n}>{n}%</option>
+                  ))}
+                </select>
+              ) : (
+                <input type="number" min={1} max={20} className={input} value={s.level} onChange={(e) => set({ level: Number(e.target.value) })} />
+              )}
+            </label>
+            <Field label="Classe" value={s.className} onChange={(v) => set({ className: v })} />
+            {isOrdem ? <Field label="Trilha" value={s.trail} onChange={(v) => set({ trail: v })} /> : <Field label="Raça" value={s.race} onChange={(v) => set({ race: v })} />}
+            <Field label="Origem" value={s.origin} onChange={(v) => set({ origin: v })} />
+            {isOrdem ? <Field label="Patente" value={s.patent} onChange={(v) => set({ patent: v })} /> : <Field label="Divindade" value={s.deity} onChange={(v) => set({ deity: v })} />}
+            <Field label="Conceito" value={s.concept} onChange={(v) => set({ concept: v })} />
+            <Field label="Deslocamento" value={s.displacement} onChange={(v) => set({ displacement: v })} />
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Tipo</span>
+              <select className={input} value={s.kind} onChange={(e) => set({ kind: e.target.value as Sheet["kind"] })}>
+                <option value="character">Personagem</option>
+                <option value="npc">NPC</option>
+                <option value="creature">Criatura</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {issues.length > 0 && (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-destructive">
+              <AlertTriangle className="size-4" /> Validação pelas regras
+            </div>
+            <ul className="space-y-1 text-sm text-foreground">
+              {issues.map((i, k) => (
+                <li key={k}>
+                  <span className="font-semibold uppercase text-primary">{i.level}:</span> {i.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
+          <Section title="Atributos">
+            <div className="grid grid-cols-3 gap-2 md:grid-cols-2 lg:grid-cols-3">
+              {ATTRS[s.system].map((a) => (
+                <div key={a.key} className="rounded-full border-2 border-primary/60 bg-secondary/40 p-2 text-center">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-primary">{a.key}</div>
+                  <input
+                    type="number"
+                    className="w-full bg-transparent text-center font-display text-2xl font-bold text-foreground focus:outline-none"
+                    value={s.attributes[a.key] ?? 0}
+                    onChange={(e) => set({ attributes: { ...s.attributes, [a.key]: Number(e.target.value) } })}
+                  />
+                  <div className="text-[10px] text-muted-foreground">{a.label}</div>
+                </div>
+              ))}
+            </div>
+          </Section>
+          <Section title="Recursos">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Pool label="PV" pool={s.pv} expected={d.pv} onChange={(pv) => set({ pv })} />
+              {isOrdem && s.pe && <Pool label="PE" pool={s.pe} expected={d.pe} onChange={(pe) => set({ pe })} />}
+              {isOrdem && s.san && <Pool label="Sanidade" pool={s.san} expected={d.san} onChange={(san) => set({ san })} />}
+              {!isOrdem && s.pm && <Pool label="PM" pool={s.pm} expected={d.pm} onChange={(pm) => set({ pm })} />}
+              <div className="rounded-lg border border-border bg-secondary/40 p-3 text-center">
+                <div className="text-[11px] font-bold uppercase tracking-widest text-primary">Defesa</div>
+                <input type="number" className={`${input} mx-auto mt-1 w-16 text-center`} value={s.defense} onChange={(e) => set({ defense: Number(e.target.value) })} />
+                {d.defense !== null && <div className="mt-1 text-[11px] text-muted-foreground">Base: {d.defense}</div>}
+              </div>
+            </div>
+            {d.peLimit !== null && <p className="mt-3 text-xs text-muted-foreground">Limite de PE por turno: {d.peLimit}</p>}
+          </Section>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <Section title="Perícias" action={addBtn("skills")}>
+            {listEditor("skills", [
+              { k: "name", label: "Perícia" },
+              { k: "attribute", label: "Atr.", w: "w-16" },
+              { k: "grade", label: isOrdem ? "Grau" : "Treino", w: "w-28" },
+              { k: "bonus", label: "Bônus", w: "w-16", num: true },
+            ])}
+          </Section>
+          <Section title="Ataques" action={addBtn("attacks")}>
+            {listEditor("attacks", [
+              { k: "name", label: "Arma" },
+              { k: "test", label: "Teste", w: "w-20" },
+              { k: "damage", label: "Dano", w: "w-20" },
+              { k: "critical", label: "Crítico", w: "w-20" },
+            ])}
+          </Section>
+        </div>
+
+        <Section title="Habilidades e poderes" action={addBtn("abilities")}>
+          {listEditor("abilities", [
+            { k: "name", label: "Nome", w: "w-48" },
+            { k: "description", label: "Descrição" },
+          ])}
+        </Section>
+        <Section title={isOrdem ? "Rituais" : "Magias"} action={addBtn("rituals")}>
+          {listEditor("rituals", [
+            { k: "name", label: "Nome", w: "w-40" },
+            { k: "circle", label: "Círculo", w: "w-20", num: true },
+            { k: "cost", label: isOrdem ? "PE" : "PM", w: "w-16" },
+            { k: "description", label: "Efeito" },
+          ])}
+        </Section>
+        <Section title="Inventário" action={addBtn("inventory")}>
+          {listEditor("inventory", [
+            { k: "name", label: "Item" },
+            { k: "quantity", label: "Qtd", w: "w-16", num: true },
+            { k: "category", label: "Categoria", w: "w-24" },
+            { k: "notes", label: "Notas" },
+          ])}
+        </Section>
+
+        <Section title="Interpretação">
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field area label="Aparência" value={s.appearance} onChange={(v) => set({ appearance: v })} />
+            <Field area label="Personalidade" value={s.personality} onChange={(v) => set({ personality: v })} />
+            <Field area label="História" value={s.history} onChange={(v) => set({ history: v })} />
+            <Field area label="Anotações" value={s.notes} onChange={(v) => set({ notes: v })} />
+          </div>
+        </Section>
+      </div>
+    </div>
+  );
+}
