@@ -18,6 +18,7 @@ import { Route as AppChatIndexRouteImport } from './routes/_app/chat.index'
 import { Route as AppChatThreadIdRouteImport } from './routes/_app/chat.$threadId'
 import { Route as AppFichasIndexRouteImport } from './routes/_app/fichas.index'
 import { Route as AppFichasIdRouteImport } from './routes/_app/fichas.$id'
+import { Route as ApiPublicEmbedQueueRouteImport } from './routes/api/public/embed-queue'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -63,6 +64,11 @@ const AppFichasIdRoute = AppFichasIdRouteImport.update({
   path: '/fichas/$id',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiPublicEmbedQueueRoute = ApiPublicEmbedQueueRouteImport.update({
+  id: '/api/public/embed-queue',
+  path: '/api/public/embed-queue',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -71,6 +77,7 @@ export interface FileRoutesByFullPath {
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
+  '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/chat/': typeof AppChatIndexRoute
   '/fichas/': typeof AppFichasIndexRoute
 }
@@ -81,6 +88,7 @@ export interface FileRoutesByTo {
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
+  '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/chat': typeof AppChatIndexRoute
   '/fichas': typeof AppFichasIndexRoute
 }
@@ -93,6 +101,7 @@ export interface FileRoutesById {
   '/api/chat': typeof ApiChatRoute
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
   '/_app/fichas/$id': typeof AppFichasIdRoute
+  '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/fichas/': typeof AppFichasIndexRoute
 }
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/chat/$threadId'
     | '/fichas/$id'
+    | '/api/public/embed-queue'
     | '/chat/'
     | '/fichas/'
   fileRoutesByTo: FileRoutesByTo
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/chat/$threadId'
     | '/fichas/$id'
+    | '/api/public/embed-queue'
     | '/chat'
     | '/fichas'
   id:
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/_app/chat/$threadId'
     | '/_app/fichas/$id'
+    | '/api/public/embed-queue'
     | '/_app/chat/'
     | '/_app/fichas/'
   fileRoutesById: FileRoutesById
@@ -135,6 +147,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiPublicEmbedQueueRoute: typeof ApiPublicEmbedQueueRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -202,6 +215,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFichasIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/public/embed-queue': {
+      id: '/api/public/embed-queue'
+      path: '/api/public/embed-queue'
+      fullPath: '/api/public/embed-queue'
+      preLoaderRoute: typeof ApiPublicEmbedQueueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -228,6 +248,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiPublicEmbedQueueRoute: ApiPublicEmbedQueueRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
