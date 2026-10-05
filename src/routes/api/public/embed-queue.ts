@@ -10,11 +10,18 @@ const MAX_BATCHES = 8;
 const TIME_BUDGET_MS = 40_000;
 
 async function authorize(request: Request): Promise<boolean> {
-  const { authenticateCronRequest } = await import("@/integrations/supabase/cron-auth");
-  if ((await authenticateCronRequest(request.clone())) === null) return true;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  // Agendador: token aleatório gerado e guardado só no banco
+  const queueToken = request.headers.get("x-queue-token");
+  if (queueToken) {
+    const { data } = await supabaseAdmin.from("app_secrets").select("value").eq("key", "queue_token").maybeSingle();
+    if (!data?.value || data.value.length !== queueToken.length) return false;
+    const { timingSafeEqual } = await import("node:crypto");
+    return timingSafeEqual(Buffer.from(data.value), Buffer.from(queueToken));
+  }
+  // Navegador: usuário logado
   const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!token) return false;
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data } = await supabaseAdmin.auth.getUser(token);
   return !!data.user;
 }
