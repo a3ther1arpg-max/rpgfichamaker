@@ -1,9 +1,12 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, Plus, Save, Trash2, Wand2, X } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, ArrowLeft, Check, Copy, FileDown, Plus, Save, Share2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { SheetView } from "@/components/SheetView";
+import { toggleSheetShare } from "@/lib/share.functions";
 import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
 export const Route = createFileRoute("/_app/fichas/$id")({
@@ -19,9 +22,9 @@ export const Route = createFileRoute("/_app/fichas/$id")({
     ],
   }),
   loader: async ({ params }) => {
-    const { data } = await supabase.from("characters").select("id, data").eq("id", params.id).maybeSingle();
+    const { data } = await supabase.from("characters").select("id, data, public_token").eq("id", params.id).maybeSingle();
     if (!data) throw notFound();
-    return { id: data.id, sheet: normalizeSheet(data.data) };
+    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token };
   },
   component: SheetPage,
 });
@@ -76,6 +79,12 @@ function SheetPage() {
   const [s, setS] = useState<Sheet>(loaded.sheet);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [token, setToken] = useState<string | null>(loaded.publicToken);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const toggleShare = useServerFn(toggleSheetShare);
+  const shareUrl = token ? `${window.location.origin}/ficha/${token}` : null;
 
   const { issues } = useMemo(() => validateSheet(s, { autoFix: false }), [s]);
   const d = useMemo(() => derivedStats(s), [s]);
@@ -108,6 +117,23 @@ function SheetPage() {
     await supabase.from("characters").delete().eq("id", loaded.id);
     qc.invalidateQueries({ queryKey: ["characters"] });
     navigate({ to: "/fichas" });
+  }
+
+  async function changeShare(enable: boolean) {
+    setShareBusy(true);
+    try {
+      const r = await toggleShare({ data: { id: loaded.id, enable } });
+      setToken(r.token);
+      if (!enable) setShareOpen(false);
+    } finally {
+      setShareBusy(false);
+    }
+  }
+  async function copyLink() {
+    if (!shareUrl) return;
+    await navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
   const listEditor = (key: ListKey, cols: { k: string; label: string; w?: string; num?: boolean }[]) => (
@@ -162,6 +188,20 @@ function SheetPage() {
         </Link>
         <span className="truncate font-display font-semibold text-foreground">{s.name}</span>
         <div className="ml-auto flex gap-2">
+          <button
+            onClick={() => setShareOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+            title="Gerar link público da ficha"
+          >
+            <Share2 className="size-4 text-primary" /> Compartilhar
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+            title="Exportar a ficha em PDF"
+          >
+            <FileDown className="size-4 text-primary" /> PDF
+          </button>
           <button
             onClick={() => set(validateSheet(s).sheet)}
             className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
@@ -312,6 +352,44 @@ function SheetPage() {
             <Field area label="Anotações" value={s.notes} onChange={(v) => set({ notes: v })} />
           </div>
         </Section>
+      </div>
+
+      {shareOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={() => setShareOpen(false)}>
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-foreground">Compartilhar ficha</h2>
+              <button onClick={() => setShareOpen(false)} className="text-muted-foreground hover:text-foreground" aria-label="Fechar">
+                <X className="size-5" />
+              </button>
+            </div>
+            {shareUrl ? (
+              <>
+                <p className="text-sm text-muted-foreground">Qualquer pessoa com este link vê a ficha (somente leitura), sem precisar de conta.</p>
+                <div className="mt-3 flex gap-2">
+                  <input readOnly className={`${input} flex-1`} value={shareUrl} onFocus={(e) => e.target.select()} />
+                  <button onClick={copyLink} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                    {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <button onClick={() => changeShare(false)} disabled={shareBusy} className="mt-3 text-xs text-destructive hover:underline disabled:opacity-60">
+                  Desativar link
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">Gere um link público para mostrar esta ficha a outras pessoas. Você pode desativar quando quiser.</p>
+                <button onClick={() => changeShare(true)} disabled={shareBusy} className="mt-3 flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+                  <Share2 className="size-4" /> {shareBusy ? "Gerando..." : "Gerar link público"}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="sheet-print-only">
+        <SheetView s={s} />
       </div>
     </div>
   );

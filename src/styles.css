@@ -91,3 +91,32 @@
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }
+
+/* Impressão da ficha (exportar em PDF): mostra só a visualização da ficha. */
+.sheet-print-only {
+  display: none;
+}
+@media print {
+  body {
+    background: #fff;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .sheet-print-only,
+  .sheet-print-only * {
+    visibility: visible;
+  }
+  .sheet-print-only {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+  .sheet-print-only .sheet-view {
+    max-width: 100%;
+  }
+  .sheet-print-only .sheet-block {
+    break-inside: avoid;
+  }
+}
