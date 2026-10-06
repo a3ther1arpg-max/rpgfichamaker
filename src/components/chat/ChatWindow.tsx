@@ -53,7 +53,7 @@ export function ChatWindow({
     [threadId],
   );
 
-  const { messages, sendMessage, status, stop, error } = useChat({
+  const { messages, sendMessage, status, stop, error, setMessages } = useChat({
     id: threadId,
     transport,
     messages: initialMessages,
@@ -70,6 +70,31 @@ export function ChatWindow({
       sendMessage({ text: pendingMessage });
     }
   }, [pendingMessage, sendMessage]);
+
+  // Se a resposta ainda está sendo gerada no servidor (usuário saiu e voltou), busca até chegar
+  const last = messages[messages.length - 1];
+  const waiting = !busy && !pendingMessage && last?.role === "user";
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(async () => {
+      const { data: rows } = await supabase
+        .from("messages")
+        .select("id, role, content, sources")
+        .eq("thread_id", threadId)
+        .order("created_at", { ascending: true });
+      if (rows && rows[rows.length - 1]?.role === "assistant") {
+        setMessages(
+          rows.map((r) => ({
+            id: r.id,
+            role: r.role as "user" | "assistant",
+            parts: [{ type: "text" as const, text: r.content }],
+            metadata: r.sources ?? undefined,
+          })),
+        );
+      }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [waiting, threadId, setMessages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -125,7 +150,7 @@ export function ChatWindow({
               )}
             </div>
           ))}
-          {status === "submitted" && (
+          {(status === "submitted" || waiting) && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin text-primary" /> Consultando o grimório...
             </div>
