@@ -79,6 +79,12 @@ function SheetPage() {
   const [s, setS] = useState<Sheet>(loaded.sheet);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [token, setToken] = useState<string | null>(loaded.publicToken);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const toggleShare = useServerFn(toggleSheetShare);
+  const shareUrl = token ? `${window.location.origin}/ficha/${token}` : null;
 
   const { issues } = useMemo(() => validateSheet(s, { autoFix: false }), [s]);
   const d = useMemo(() => derivedStats(s), [s]);
@@ -111,6 +117,23 @@ function SheetPage() {
     await supabase.from("characters").delete().eq("id", loaded.id);
     qc.invalidateQueries({ queryKey: ["characters"] });
     navigate({ to: "/fichas" });
+  }
+
+  async function changeShare(enable: boolean) {
+    setShareBusy(true);
+    try {
+      const r = await toggleShare({ data: { id: loaded.id, enable } });
+      setToken(r.token);
+      if (!enable) setShareOpen(false);
+    } finally {
+      setShareBusy(false);
+    }
+  }
+  async function copyLink() {
+    if (!shareUrl) return;
+    await navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
   const listEditor = (key: ListKey, cols: { k: string; label: string; w?: string; num?: boolean }[]) => (
