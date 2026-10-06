@@ -43,6 +43,13 @@
       "when": 1791244219658,
       "tag": "0005_embed_queue_cron",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791246640185,
+      "tag": "0006_combats",
+      "breakpoints": true
     }
   ]
 }
