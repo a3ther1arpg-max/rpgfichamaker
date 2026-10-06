@@ -6,11 +6,12 @@ import {
   stepCountIs,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  consumeStream,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 
-const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
+const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 
 const SYSTEM_PROMPT = `Você é o FichaMaker, um assistente de IA especializado em RPG de mesa (tabletop RPG). Você responde SEMPRE em português brasileiro.
 
@@ -227,16 +228,16 @@ export const Route = createFileRoute("/api/chat")({
           execute: async ({ writer }) => {
             let wroteAny = false;
             try {
-              const primary = makeStream(gateway(CHAT_MODEL));
+              const primary = makeStream(geminiModel ?? gateway(CHAT_MODEL));
               for await (const chunk of primary.toUIMessageStream()) {
                 wroteAny = true;
                 writer.write(chunk);
               }
             } catch (error) {
               // Só faz fallback se nada foi enviado ainda e a chave do Gemini existe
-              if (wroteAny || !geminiModel) throw error;
+              if (wroteAny || !geminiModel) throw error; // Gemini (chave do usuário) falhou: usa o gateway
               console.error("Gateway falhou, usando Gemini como fallback:", error);
-              const fallback = makeStream(geminiModel);
+              const fallback = makeStream(gateway(CHAT_MODEL));
               for await (const chunk of fallback.toUIMessageStream()) {
                 writer.write(chunk);
               }
@@ -271,7 +272,8 @@ export const Route = createFileRoute("/api/chat")({
           },
         });
 
-        return createUIMessageStreamResponse({ stream });
+        // consumeSseStream: continua gerando e salvando mesmo se o usuário sair da aba
+        return createUIMessageStreamResponse({ stream, consumeSseStream: ({ stream: s }) => { void consumeStream({ stream: s }); } });
       },
     },
   },

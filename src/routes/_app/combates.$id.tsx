@@ -3,7 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ReactMarkdown from "react-markdown";
-import { Dices, Loader2, Minus, Plus, Skull, Swords } from "lucide-react";
+import { Copy, Dices, Loader2, Lock, Minus, Plus, Skull, Swords, Users } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useSession } from "@/hooks/use-session";
+import { pickRoomSheet, startRoom } from "@/lib/combat-room.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { SIDE_LABEL, currentCombatant, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
@@ -21,7 +25,7 @@ export const Route = createFileRoute("/_app/combates/$id")({
     ],
   }),
   loader: async ({ params }) => {
-    const { data: combat } = await supabase.from("combats").select("id, title, system, state").eq("id", params.id).maybeSingle();
+    const { data: combat } = await supabase.from("combats").select("id, user_id, invite_code, title, system, state").eq("id", params.id).maybeSingle();
     if (!combat) throw notFound();
     const { data: rows } = await supabase
       .from("combat_messages")
@@ -180,22 +184,83 @@ function CombatPage() {
       }),
     [id],
   );
-  const { messages, sendMessage, status, stop, error } = useChat({ id: `combat-${id}`, transport, messages: initial });
+  const { messages, sendMessage, status, stop, error, setMessages } = useChat({ id: `combat-${id}`, transport, messages: initial });
   const busy = status === "submitted" || status === "streaming";
-  const started = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
 
+  const { session } = useSession();
+  const me = session?.user.id;
+  const isOwner = me === combat.user_id;
+  const queryClient = useQueryClient();
+  const startRoomFn = useServerFn(startRoom);
+  const pickFn = useServerFn(pickRoomSheet);
+  const [starting, setStarting] = useState(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
+
+  const { data: members = [] } = useQuery({
+    queryKey: ["combat-members", id],
+    queryFn: async () => {
+      const { data } = await supabase.from("combat_members").select("user_id, character_id, display_name").eq("combat_id", id);
+      return data ?? [];
+    },
+  });
+  const { data: mySheets = [] } = useQuery({
+    queryKey: ["my-sheets-for-room", me],
+    enabled: !!me,
+    queryFn: async () => {
+      const { data } = await supabase.from("characters").select("id, name").eq("user_id", me!).order("updated_at", { ascending: false });
+      return data ?? [];
+    },
+  });
+
+  // Sala ao vivo: novos membros e mensagens de outros jogadores
+  const busyRef = useRef(false);
+  busyRef.current = busy;
   useEffect(() => {
-    if (started.current || initial.length > 0) return;
-    const t = setTimeout(() => {
-      started.current = true;
+    const reload = async () => {
+      if (busyRef.current) return;
+      const { data: rows } = await supabase.from("combat_messages").select("id, role, content").eq("combat_id", id).order("created_at", { ascending: true });
+      if (rows) setMessages(rows.map((r) => ({ id: r.id, role: r.role as "user" | "assistant", parts: [{ type: "text" as const, text: r.content }] })));
+    };
+    const ch = supabase
+      .channel(`combat-room-${id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "combat_members", filter: `combat_id=eq.${id}` }, () =>
+        queryClient.invalidateQueries({ queryKey: ["combat-members", id] }),
+      )
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "combat_messages", filter: `combat_id=eq.${id}` }, () => void reload())
+      .subscribe();
+    const poll = setInterval(() => void reload(), 8000);
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(ch);
+    };
+  }, [id, queryClient, setMessages]);
+
+  async function begin() {
+    setStarting(true);
+    setRoomError(null);
+    try {
+      await startRoomFn({ data: { combatId: id } });
       sendMessage({ text: START_TEXT });
-    }, 400);
-    return () => clearTimeout(t);
-  }, [initial.length, sendMessage]);
+    } catch (e) {
+      setRoomError((e as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, status]);
 
   const cur = currentCombatant(state);
+  const inLobby = state.status === "setup" && messages.length === 0 && !busy;
+  const myTurn =
+    state.status === "active"
+      ? cur?.userId
+        ? cur.userId === me || (isOwner && cur.userId === combat.user_id)
+        : isOwner
+      : isOwner;
+  const inviteUrl = typeof window !== "undefined" ? `${window.location.origin}/combates/entrar/${combat.invite_code}` : "";
+  const myMember = members.find((m) => m.user_id === me);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -206,11 +271,62 @@ function CombatPage() {
         </div>
         <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
-            {messages.length === 0 && !busy && (
-              <div className="py-16 text-center">
-                <button onClick={() => sendMessage({ text: START_TEXT })} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-                  <Swords className="size-4" /> Começar combate
-                </button>
+            {inLobby && (
+              <div className="rounded-2xl border border-border bg-card p-5">
+                <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-foreground">
+                  <Users className="size-5 text-primary" /> Sala de espera
+                </h2>
+                {isOwner && (
+                  <div className="mt-3">
+                    <p className="text-xs text-muted-foreground">Convide os jogadores com este link:</p>
+                    <div className="mt-1 flex gap-2">
+                      <input readOnly value={inviteUrl} className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground" />
+                      <button onClick={() => navigator.clipboard.writeText(inviteUrl)} className="flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs text-foreground hover:border-primary">
+                        <Copy className="size-3.5" /> Copiar
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="mt-4 space-y-2">
+                  <div className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
+                    Mestre da sala {isOwner ? "(você)" : ""} · {state.combatants.filter((c) => c.side === "player").map((c) => c.name).join(", ") || "sem personagem"}
+                  </div>
+                  {members.map((m) => (
+                    <div key={m.user_id} className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
+                      {m.display_name ?? "Jogador"} {m.user_id === me ? "(você)" : ""} ·{" "}
+                      <span className={m.character_id ? "text-primary" : "text-muted-foreground"}>
+                        {m.character_id ? "ficha escolhida" : "escolhendo ficha..."}
+                      </span>
+                    </div>
+                  ))}
+                  {members.length === 0 && <p className="text-xs text-muted-foreground">Nenhum jogador entrou ainda. Você também pode jogar sozinho.</p>}
+                </div>
+                {myMember && (
+                  <div className="mt-4">
+                    <label className="text-xs text-muted-foreground">Seu personagem</label>
+                    <select
+                      value={myMember.character_id ?? ""}
+                      onChange={async (e) => {
+                        await pickFn({ data: { combatId: id, characterId: e.target.value || null } });
+                        queryClient.invalidateQueries({ queryKey: ["combat-members", id] });
+                      }}
+                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
+                    >
+                      <option value="">Escolha uma ficha</option>
+                      {mySheets.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {isOwner ? (
+                  <button onClick={begin} disabled={starting} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+                    {starting ? <Loader2 className="size-4 animate-spin" /> : <Swords className="size-4" />} Iniciar combate e rolar iniciativa
+                  </button>
+                ) : (
+                  <p className="mt-5 text-sm text-muted-foreground">Aguardando o mestre da sala iniciar...</p>
+                )}
+                {roomError && <p className="mt-2 text-sm text-destructive">{roomError}</p>}
               </div>
             )}
             {messages.map((m) => (
@@ -243,8 +359,16 @@ function CombatPage() {
         </div>
         <div className="border-t border-border px-4 py-3">
           <div className="mx-auto w-full max-w-3xl">
-            <ChatComposer onSubmit={(text) => sendMessage({ text })} onStop={stop} busy={busy} disabled={state.status === "ended"} />
-            <p className="mt-1 text-center text-[11px] text-muted-foreground">Descreva a ação do jogador da vez, ex.: "Arthur atira com a pistola no Anfitrião".</p>
+            <ChatComposer onSubmit={(text) => sendMessage({ text })} onStop={stop} busy={busy} disabled={state.status === "ended" || inLobby || !myTurn} />
+            <p className="mt-1 flex items-center justify-center gap-1 text-center text-[11px] text-muted-foreground">
+              {!myTurn && !busy ? (
+                <>
+                  <Lock className="size-3" /> {state.status === "active" ? `Aguarde: é a vez de ${cur?.name ?? "outro combatente"}.` : "Aguarde o mestre da sala."}
+                </>
+              ) : (
+                `Descreva a ação${cur ? ` de ${cur.name}` : ""}, ex.: "atiro com a pistola no Anfitrião".`
+              )}
+            </p>
           </div>
         </div>
       </div>

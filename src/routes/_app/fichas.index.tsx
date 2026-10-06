@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useSession } from "@/hooks/use-session";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, ScrollText, Trash2 } from "lucide-react";
+import { Globe, Plus, ScrollText, Trash2 } from "lucide-react";
 import { ImportSheetButton } from "@/components/ImportSheet";
 import { supabase } from "@/integrations/supabase/client";
 import { KIND_LABEL, SYSTEM_LABEL, normalizeSheet, validateSheet, type SystemId } from "@/lib/sheets";
@@ -29,7 +30,7 @@ function FichasPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("characters")
-        .select("id, name, system, kind, data, updated_at")
+        .select("id, user_id, public_token, name, system, kind, data, updated_at")
         .order("updated_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -48,6 +49,15 @@ function FichasPage() {
       supabase.removeChannel(channel);
     };
   }, [queryClient]);
+
+  const { session } = useSession();
+  const [tab, setTab] = useState<"mine" | "public">("mine");
+  const mine = rows.filter((r) => r.user_id === session?.user.id);
+  const shared = rows.filter((r) => r.public_token);
+  const list = tab === "mine" ? mine : shared;
+  const groups = (["ordem", "t20"] as SystemId[])
+    .map((sys) => [sys, list.filter((r) => normalizeSheet(r.data).system === sys)] as const)
+    .filter(([, l]) => l.length > 0);
 
   async function remove(id: string, name: string) {
     if (!confirm(`Excluir a ficha "${name}"? Esta ação não pode ser desfeita.`)) return;
@@ -90,11 +100,43 @@ function FichasPage() {
           </div>
         </div>
 
-        <div className="mt-8 grid gap-3 sm:grid-cols-2">
-          {isLoading && <p className="text-sm text-muted-foreground">Carregando...</p>}
-          {!isLoading && rows.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma ficha ainda.</p>}
-          {rows.map((r) => {
+        <div className="mt-8 flex gap-2 border-b border-border">
+          {(["mine", "public"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              {t === "mine" ? `Minhas fichas (${mine.length})` : `Fichas públicas (${shared.length})`}
+            </button>
+          ))}
+        </div>
+        {isLoading && <p className="mt-4 text-sm text-muted-foreground">Carregando...</p>}
+        {!isLoading && list.length === 0 && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {tab === "mine" ? "Nenhuma ficha ainda." : "Nenhuma ficha pública ainda. Use \"Compartilhar\" numa ficha para ela aparecer aqui."}
+          </p>
+        )}
+        {groups.map(([sys, items]) => (
+        <section key={sys} className="mt-6">
+        <h2 className="mb-2 font-display text-lg font-semibold text-primary">{SYSTEM_LABEL[sys]}</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {items.map((r) => {
             const s = normalizeSheet(r.data);
+            const own = r.user_id === session?.user.id;
+            if (!own) {
+              return (
+                <a key={r.id} href={`/ficha/${r.public_token}`} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-primary">
+                  <Globe className="size-6 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <div className="truncate font-display font-semibold text-foreground">{r.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {KIND_LABEL[s.kind]} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}{s.className ? ` · ${s.className}` : ""}
+                    </div>
+                  </div>
+                </a>
+              );
+            }
             return (
               <div key={r.id} className="group flex items-center gap-2 rounded-xl border border-border bg-card pr-2 transition-colors hover:border-primary">
               <Link to="/fichas/$id" params={{ id: r.id }} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
@@ -119,6 +161,8 @@ function FichasPage() {
             );
           })}
         </div>
+        </section>
+        ))}
       </div>
     </div>
   );

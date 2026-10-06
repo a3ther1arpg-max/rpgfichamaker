@@ -6,17 +6,18 @@ import {
   stepCountIs,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  consumeStream,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 
-const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
+const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 
 function buildPrompt(stateJson: string, sheetsText: string, system: string) {
   return `Você é o MESTRE NARRADOR de um combate de RPG de mesa (${system === "t20" ? "Tormenta20" : system === "ordem" ? "Ordem Paranormal" : system}). Responda SEMPRE em português brasileiro, com narração cinematográfica, tensa e envolvente, mas objetiva (2 a 5 parágrafos curtos por turno).
 
 PAPÉIS
-- O usuário controla os JOGADORES (lado "player"): ele envia as ações deles. NUNCA decida ações, falas ou escolhas pelos jogadores. Se a ação estiver ambígua, peça esclarecimento.
+- Pode haver vários jogadores reais na sala; mensagens deles começam com [Nome do personagem]. Cada um controla só o próprio personagem. Os usuários controlam os JOGADORES (lado "player"): eles enviam as ações. NUNCA decida ações, falas ou escolhas pelos jogadores. Se a ação estiver ambígua, peça esclarecimento.
 - Você controla a AMEAÇA, os INIMIGOS ("enemy") e os ALIADOS/NPCs ("ally"): decida e narre as ações deles de forma tática e coerente com a criatura.
 
 REGRAS DO MOTOR (obrigatório)
@@ -76,14 +77,37 @@ export const Route = createFileRoute("/api/combat")({
 
         const { data: combat } = await supabaseAdmin
           .from("combats")
-          .select("id, system, state")
+          .select("id, user_id, system, state")
           .eq("id", combatId)
-          .eq("user_id", userId)
           .maybeSingle();
         if (!combat) return new Response("Combate não encontrado", { status: 404 });
+        const isOwner = combat.user_id === userId;
+        let memberName: string | null = null;
+        if (!isOwner) {
+          const { data: mem } = await supabaseAdmin
+            .from("combat_members")
+            .select("display_name")
+            .eq("combat_id", combatId)
+            .eq("user_id", userId)
+            .maybeSingle();
+          if (!mem) return new Response("Combate não encontrado", { status: 404 });
+          memberName = mem.display_name;
+        }
 
         const C = await import("@/lib/combat");
         const state = C.normalizeState(combat.state);
+
+        // Trava de turno: só o jogador da vez fala; turnos de NPC/preparação ficam com o mestre da sala
+        const current = C.currentCombatant(state);
+        const allowed =
+          state.status === "active"
+            ? current?.userId
+              ? current.userId === userId || (isOwner && current.userId === combat.user_id)
+              : isOwner
+            : isOwner;
+        if (!allowed) {
+          return new Response(state.status === "active" ? "Não é a sua vez." : "Aguarde quem criou a sala iniciar.", { status: 403 });
+        }
 
         // Fichas vinculadas
         const sheetIds = state.combatants.map((c) => c.sheetId).filter(Boolean) as string[];
@@ -93,8 +117,7 @@ export const Route = createFileRoute("/api/combat")({
           const { data: rows } = await supabaseAdmin
             .from("characters")
             .select("id, data")
-            .in("id", sheetIds)
-            .eq("user_id", userId);
+            .in("id", sheetIds);
           sheetsText = (rows ?? [])
             .map((r) => {
               const s = C.normalizeSheet(r.data);
@@ -114,7 +137,21 @@ export const Route = createFileRoute("/api/combat")({
           ?.filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)
           .join("\n");
-        if (userText) await supabaseAdmin.from("combat_messages").insert({ combat_id: combatId, role: "user", content: userText });
+        const speaker =
+          state.status === "active" && current?.userId === userId ? current.name : isOwner ? null : memberName;
+        const savedText = userText ? (speaker ? `[${speaker}] ${userText}` : userText) : "";
+        if (savedText) await supabaseAdmin.from("combat_messages").insert({ combat_id: combatId, role: "user", content: savedText });
+        // Histórico compartilhado da sala vem do banco (todos os jogadores veem o mesmo)
+        const { data: hist } = await supabaseAdmin
+          .from("combat_messages")
+          .select("role, content")
+          .eq("combat_id", combatId)
+          .order("created_at", { ascending: false })
+          .limit(40);
+        const historyMessages = (hist ?? []).reverse().map((h) => ({
+          role: h.role as "user" | "assistant",
+          content: h.content,
+        }));
 
         // Persistência serializada do estado (ferramentas podem rodar em paralelo)
         let saving: Promise<unknown> = Promise.resolve();
@@ -143,7 +180,7 @@ export const Route = createFileRoute("/api/combat")({
         const { createGatewayProvider, embedTexts, CHAT_MODEL } = await import("@/lib/gateway.server");
         const { searchWeb } = await import("@/lib/websearch.server");
         const gateway = createGatewayProvider();
-        const modelMessages = await convertToModelMessages(messages);
+        const modelMessages = historyMessages.length ? historyMessages : await convertToModelMessages(messages);
         const geminiKey = process.env["GEMINI_API_KEY"];
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         let geminiModel: any = null;
@@ -327,14 +364,14 @@ export const Route = createFileRoute("/api/combat")({
           execute: async ({ writer }) => {
             let wroteAny = false;
             try {
-              for await (const chunk of makeStream(gateway(CHAT_MODEL)).toUIMessageStream()) {
+              for await (const chunk of makeStream(geminiModel ?? gateway(CHAT_MODEL)).toUIMessageStream()) {
                 wroteAny = true;
                 writer.write(chunk);
               }
             } catch (error) {
-              if (wroteAny || !geminiModel) throw error;
+              if (wroteAny || !geminiModel) throw error; // Gemini (chave do usuário) falhou: usa o gateway
               console.error("Gateway falhou no combate, usando Gemini:", error);
-              for await (const chunk of makeStream(geminiModel).toUIMessageStream()) writer.write(chunk);
+              for await (const chunk of makeStream(gateway(CHAT_MODEL)).toUIMessageStream()) writer.write(chunk);
             }
           },
           onFinish: async ({ responseMessage }) => {
@@ -358,7 +395,8 @@ export const Route = createFileRoute("/api/combat")({
           },
         });
 
-        return createUIMessageStreamResponse({ stream });
+        // consumeSseStream: continua gerando e salvando mesmo se o usuário sair da aba
+        return createUIMessageStreamResponse({ stream, consumeSseStream: ({ stream: s }) => { void consumeStream({ stream: s }); } });
       },
     },
   },

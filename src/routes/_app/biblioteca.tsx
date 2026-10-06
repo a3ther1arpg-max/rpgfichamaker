@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, BookOpen, FileText, Loader2, RotateCw, Send, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, BookOpen, ExternalLink, FileText, Globe, Loader2, Lock, RotateCw, Send, Trash2, Upload, X } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { useSession } from "@/hooks/use-session";
+import { getDocumentUrl } from "@/lib/public-docs.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs } from "@/lib/pdf-ingest";
 
@@ -30,6 +33,17 @@ const CATEGORIES = [
   { value: "other", label: "Outro" },
 ];
 
+const SYSTEMS = ["Ordem Paranormal", "Tormenta20", "D&D 5e", "Pathfinder", "Call of Cthulhu", "Outro"];
+
+function groupBySystem<T extends { system: string | null }>(list: T[]) {
+  const map = new Map<string, T[]>();
+  for (const d of list) {
+    const k = d.system?.trim() || "Sem sistema";
+    map.set(k, [...(map.get(k) ?? []), d]);
+  }
+  return [...map.entries()].sort((a, b) => (a[0] === "Sem sistema" ? 1 : b[0] === "Sem sistema" ? -1 : a[0].localeCompare(b[0])));
+}
+
 const MAX_SIZE = 1024 * 1024 * 1024; // 1GB
 
 function formatSize(bytes: number) {
@@ -44,19 +58,41 @@ function BibliotecaPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [category, setCategory] = useState("rulebook");
-  const [system, setSystem] = useState("");
+  const [system, setSystem] = useState("Ordem Paranormal");
+  const [tab, setTab] = useState<"mine" | "public">("mine");
+  const { session } = useSession();
+  const userId = session?.user.id;
+  const openDoc = useServerFn(getDocumentUrl);
 
   const { data: documents = [], isLoading } = useQuery({
     queryKey: ["documents"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("documents")
-        .select("id, title, system, category, status, progress, page_count, error, storage_path, created_at, extracted")
+        .select("id, user_id, visibility, title, system, category, status, progress, page_count, error, storage_path, created_at, extracted")
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
     },
   });
+  const mine = documents.filter((d) => d.user_id === userId);
+  const publicDocs = documents.filter((d) => d.visibility === "public" && d.status === "ready");
+
+  async function toggleVisibility(id: string, isPublic: boolean) {
+    await supabase.from("documents").update({ visibility: isPublic ? "private" : "public" }).eq("id", id);
+    queryClient.invalidateQueries({ queryKey: ["documents"] });
+  }
+
+  async function open(id: string) {
+    const w = window.open("", "_blank");
+    try {
+      const { url } = await openDoc({ data: { id } });
+      if (w) w.location.href = url;
+    } catch (e) {
+      w?.close();
+      alert((e as Error).message);
+    }
+  }
 
   // Atualização em tempo real
   useEffect(() => {
@@ -72,7 +108,7 @@ function BibliotecaPage() {
   }, [queryClient]);
 
   // Continua a indexação em segundo plano de documentos já lidos
-  const hasIndexing = documents.some((d) => d.status === "processing" && d.extracted);
+  const hasIndexing = mine.some((d) => d.status === "processing" && d.extracted);
   useEffect(() => {
     if (hasIndexing) void pumpEmbeddingQueue();
   }, [hasIndexing]);
@@ -173,12 +209,17 @@ function BibliotecaPage() {
                 </option>
               ))}
             </select>
-            <input
+            <select
               value={system}
               onChange={(e) => setSystem(e.target.value)}
-              placeholder="Sistema (ex.: Ordem Paranormal)"
-              className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            />
+              className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              {SYSTEMS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
           </div>
           <input
             ref={fileRef}
@@ -246,9 +287,51 @@ function BibliotecaPage() {
           </p>
         </div>
 
-        <div className="mt-8 space-y-2">
+        <div className="mt-8 flex gap-2 border-b border-border">
+          {(["mine", "public"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              {t === "mine" ? `Meus livros (${mine.length})` : `Biblioteca pública (${publicDocs.length})`}
+            </button>
+          ))}
+        </div>
+
+        {tab === "public" && (
+          <div className="mt-4 space-y-6">
+            <p className="text-xs text-muted-foreground">Livros que a comunidade deixou públicos. A IA também consulta estes livros.</p>
+            {publicDocs.length === 0 && <p className="text-sm text-muted-foreground">Nenhum livro público ainda.</p>}
+            {groupBySystem(publicDocs).map(([sys, list]) => (
+              <section key={sys}>
+                <h2 className="mb-2 font-display text-lg font-semibold text-primary">{sys}</h2>
+                <div className="space-y-2">
+                  {list.map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                      <FileText className="size-5 shrink-0 text-primary" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">{doc.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {CATEGORIES.find((c) => c.value === doc.category)?.label}
+                          {doc.page_count ? ` · ${doc.page_count} páginas` : ""}
+                          {doc.user_id === userId ? " · seu" : ""}
+                        </p>
+                      </div>
+                      <button onClick={() => open(doc.id)} className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:border-primary">
+                        <ExternalLink className="size-3.5" /> Abrir
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        <div className={`mt-4 space-y-6 ${tab === "mine" ? "" : "hidden"}`}>
           {isLoading && <p className="text-sm text-muted-foreground">Carregando...</p>}
-          {!isLoading && documents.length === 0 && (
+          {!isLoading && mine.length === 0 && (
             <div className="rounded-xl border border-border bg-card p-8 text-center">
               <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
@@ -256,7 +339,11 @@ function BibliotecaPage() {
               </p>
             </div>
           )}
-          {documents.map((doc) => {
+          {groupBySystem(mine).map(([sys, list]) => (
+          <section key={sys}>
+          <h2 className="mb-2 font-display text-lg font-semibold text-primary">{sys}</h2>
+          <div className="space-y-2">
+          {list.map((doc) => {
             const job = jobs[doc.id];
             const active = !!job || isIngesting(doc.id);
             const progress = Math.round(job?.progress ?? doc.progress ?? 0);
@@ -292,6 +379,16 @@ function BibliotecaPage() {
                       <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
                     </button>
                   )}
+                  {doc.status === "ready" && (
+                    <button
+                      onClick={() => toggleVisibility(doc.id, doc.visibility === "public")}
+                      title={doc.visibility === "public" ? "Público — clique para tornar privado" : "Privado — clique para publicar"}
+                      className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${doc.visibility === "public" ? "border-primary text-primary" : "border-border text-muted-foreground hover:border-primary"}`}
+                    >
+                      {doc.visibility === "public" ? <Globe className="size-3.5" /> : <Lock className="size-3.5" />}
+                      {doc.visibility === "public" ? "Público" : "Privado"}
+                    </button>
+                  )}
                   {!active && (
                     <button
                       onClick={() => remove(doc.id, doc.storage_path)}
@@ -321,6 +418,9 @@ function BibliotecaPage() {
               </div>
             );
           })}
+          </div>
+          </section>
+          ))}
         </div>
       </div>
     </div>

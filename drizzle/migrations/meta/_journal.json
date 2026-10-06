@@ -50,6 +50,13 @@
       "when": 1791246640185,
       "tag": "0006_combats",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791255390079,
+      "tag": "0007_combat_rooms",
+      "breakpoints": true
     }
   ]
 }

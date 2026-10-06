@@ -76,6 +76,45 @@ export type Database = {
           },
         ]
       }
+      combat_members: {
+        Row: {
+          character_id: string | null
+          combat_id: string
+          display_name: string | null
+          joined_at: string
+          user_id: string
+        }
+        Insert: {
+          character_id?: string | null
+          combat_id: string
+          display_name?: string | null
+          joined_at?: string
+          user_id: string
+        }
+        Update: {
+          character_id?: string | null
+          combat_id?: string
+          display_name?: string | null
+          joined_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "combat_members_character_id_fkey"
+            columns: ["character_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "combat_members_combat_id_fkey"
+            columns: ["combat_id"]
+            isOneToOne: false
+            referencedRelation: "combats"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       combat_messages: {
         Row: {
           combat_id: string
@@ -112,6 +151,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          invite_code: string | null
           state: Json
           system: string
           title: string
@@ -121,6 +161,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          invite_code?: string | null
           state?: Json
           system?: string
           title: string
@@ -130,6 +171,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          invite_code?: string | null
           state?: Json
           system?: string
           title?: string
@@ -309,6 +351,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_view_combat: {
+        Args: { _combat: string; _uid: string }
+        Returns: boolean
+      }
       claim_pending_chunks: {
         Args: { n: number }
         Returns: {

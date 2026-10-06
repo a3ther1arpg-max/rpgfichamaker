@@ -23,6 +23,7 @@ import { Route as AppCombatesIdRouteImport } from './routes/_app/combates.$id'
 import { Route as AppFichasIndexRouteImport } from './routes/_app/fichas.index'
 import { Route as AppFichasIdRouteImport } from './routes/_app/fichas.$id'
 import { Route as ApiPublicEmbedQueueRouteImport } from './routes/api/public/embed-queue'
+import { Route as AppCombatesEntrarCodeRouteImport } from './routes/_app/combates.entrar.$code'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -93,6 +94,11 @@ const ApiPublicEmbedQueueRoute = ApiPublicEmbedQueueRouteImport.update({
   path: '/api/public/embed-queue',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppCombatesEntrarCodeRoute = AppCombatesEntrarCodeRouteImport.update({
+  id: '/combates/entrar/$code',
+  path: '/combates/entrar/$code',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/chat/': typeof AppChatIndexRoute
   '/combates/': typeof AppCombatesIndexRoute
   '/fichas/': typeof AppFichasIndexRoute
+  '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/chat': typeof AppChatIndexRoute
   '/combates': typeof AppCombatesIndexRoute
   '/fichas': typeof AppFichasIndexRoute
+  '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/combates/': typeof AppCombatesIndexRoute
   '/_app/fichas/': typeof AppFichasIndexRoute
+  '/_app/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/combates/'
     | '/fichas/'
+    | '/combates/entrar/$code'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/combates'
     | '/fichas'
+    | '/combates/entrar/$code'
   id:
     | '__root__'
     | '/'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/_app/chat/'
     | '/_app/combates/'
     | '/_app/fichas/'
+    | '/_app/combates/entrar/$code'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -300,6 +312,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicEmbedQueueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/combates/entrar/$code': {
+      id: '/_app/combates/entrar/$code'
+      path: '/combates/entrar/$code'
+      fullPath: '/combates/entrar/$code'
+      preLoaderRoute: typeof AppCombatesEntrarCodeRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -311,6 +330,7 @@ interface AppRouteChildren {
   AppChatIndexRoute: typeof AppChatIndexRoute
   AppCombatesIndexRoute: typeof AppCombatesIndexRoute
   AppFichasIndexRoute: typeof AppFichasIndexRoute
+  AppCombatesEntrarCodeRoute: typeof AppCombatesEntrarCodeRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -321,6 +341,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppChatIndexRoute: AppChatIndexRoute,
   AppCombatesIndexRoute: AppCombatesIndexRoute,
   AppFichasIndexRoute: AppFichasIndexRoute,
+  AppCombatesEntrarCodeRoute: AppCombatesEntrarCodeRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

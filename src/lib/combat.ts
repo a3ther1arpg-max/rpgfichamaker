@@ -9,6 +9,8 @@ export type Combatant = {
   name: string;
   side: Side;
   sheetId?: string | undefined;
+  /** Dono do personagem (jogador que controla na sala). */
+  userId?: string | undefined;
   initiative: number | null;
   pv: Pool;
   pe?: Pool | undefined;
