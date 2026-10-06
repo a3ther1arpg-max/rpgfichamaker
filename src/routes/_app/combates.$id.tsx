@@ -40,13 +40,26 @@ export const Route = createFileRoute("/_app/combates/$id")({
     return { combat, messages };
   },
   component: CombatPage,
-  errorComponent: ({ error, reset }) => (
-    <div className="mx-auto max-w-lg p-8 text-center">
-      <p className="text-foreground">Não consegui abrir este combate.</p>
-      <p className="mt-1 text-xs text-muted-foreground">{(error as Error).message}</p>
-      <button onClick={reset} className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">Tentar de novo</button>
-    </div>
-  ),
+  errorComponent: ({ error }) => {
+    // Após publicar uma versão nova, abas abertas podem misturar arquivos antigos e novos
+    // ("x is not a function"). Recarrega a página uma vez automaticamente.
+    useEffect(() => {
+      const key = "combat-reload-once";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        window.location.reload();
+      } else {
+        setTimeout(() => sessionStorage.removeItem(key), 10000);
+      }
+    }, []);
+    return (
+      <div className="mx-auto max-w-lg p-8 text-center">
+        <p className="text-foreground">Não consegui abrir este combate.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{(error as Error).message}</p>
+        <button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">Recarregar</button>
+      </div>
+    );
+  },
   notFoundComponent: () => <p className="p-8 text-center text-muted-foreground">Combate não encontrado ou você não tem acesso.</p>,
 });
 
@@ -415,7 +428,7 @@ function CombatPage() {
             {status === "submitted" && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin text-primary" /> O mestre está pensando...</div>
             )}
-            {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">Falha na narração. Envie de novo.</div>}
+            {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message && error.message.length < 200 ? error.message : "Falha na narração. Envie de novo."}</div>}
             <div ref={bottom} />
           </div>
         </div>
