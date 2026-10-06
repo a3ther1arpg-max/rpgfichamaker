@@ -24,7 +24,40 @@ function htmlToText(html: string) {
     .trim();
 }
 
+type FsValue = Record<string, unknown>;
+function fsToJs(v: FsValue): unknown {
+  if ("stringValue" in v) return v["stringValue"];
+  if ("integerValue" in v) return Number(v["integerValue"]);
+  if ("doubleValue" in v) return v["doubleValue"];
+  if ("booleanValue" in v) return v["booleanValue"];
+  if ("nullValue" in v) return null;
+  if ("timestampValue" in v) return v["timestampValue"];
+  if ("arrayValue" in v) return ((v["arrayValue"] as { values?: FsValue[] }).values ?? []).map(fsToJs);
+  if ("mapValue" in v) {
+    const f = (v["mapValue"] as { fields?: Record<string, FsValue> }).fields ?? {};
+    return Object.fromEntries(Object.entries(f).map(([k, x]) => [k, fsToJs(x)]));
+  }
+  return null;
+}
+
+/** Fichas do C.R.I.S. ficam no Firestore público (coleção characters). */
+async function readCris(url: string) {
+  const m = url.match(/crisordemparanormal\.com\/(?:agente|ficha|character)\/([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/cris-ordem-paranormal/databases/(default)/documents/characters/${m[1]}`);
+  if (res.status === 403 || res.status === 404) {
+    throw new Error("Não consegui acessar essa ficha do C.R.I.S. Verifique se ela está compartilhada/pública.");
+  }
+  if (!res.ok) return null;
+  const json = (await res.json()) as { fields?: Record<string, FsValue> };
+  const data = fsToJs({ mapValue: { fields: json.fields ?? {} } }) as Record<string, unknown>;
+  delete data["sheetPictureURL"];
+  return `FICHA DO C.R.I.S. (Ordem Paranormal) EM JSON BRUTO:\n${JSON.stringify(data)}`;
+}
+
 async function readUrl(url: string) {
+  const cris = await readCris(url);
+  if (cris) return cris;
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 FichaMaker" } }).catch(() => null);
   const direct = res?.ok ? htmlToText(await res.text()) : "";
   if (direct.length > 800) return direct;
@@ -60,7 +93,7 @@ export const importSheet = createServerFn({ method: "POST" })
     if (!text && !data.pdfBase64) throw new Error("Envie um link ou um PDF.");
 
     const content: ({ type: "text"; text: string } | { type: "file"; data: Uint8Array; mediaType: string })[] = [
-      { type: "text", text: `${PROMPT}\n\nCONTEÚDO DA FICHA:\n${text.slice(0, 60000) || "(veja o PDF anexo)"}` },
+      { type: "text", text: `${PROMPT}\n\nCONTEÚDO DA FICHA:\n${text.slice(0, 150000) || "(veja o PDF anexo)"}` },
     ];
     if (data.pdfBase64) {
       content.push({ type: "file", data: Uint8Array.from(Buffer.from(data.pdfBase64, "base64")), mediaType: "application/pdf" });
