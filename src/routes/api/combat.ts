@@ -362,17 +362,42 @@ export const Route = createFileRoute("/api/combat")({
         const stream = createUIMessageStream({
           originalMessages: messages,
           execute: async ({ writer }) => {
-            let wroteAny = false;
-            try {
-              for await (const chunk of makeStream(geminiModel ?? gateway(CHAT_MODEL)).toUIMessageStream()) {
-                wroteAny = true;
+            // Erros do modelo chegam como chunk "error" (não exceção). Se a chave Gemini falhar
+            // antes de produzir conteúdo, troca para o gateway sem o usuário perceber.
+            const run = async (model: Parameters<typeof makeStream>[0], canFallback: boolean) => {
+              const pending: { type: string }[] = [];
+              let content = false;
+              for await (const chunk of makeStream(model).toUIMessageStream()) {
+                const c = chunk as { type: string; errorText?: string };
+                if (!content) {
+                  if (c.type === "error" && canFallback) {
+                    console.error("Gemini falhou no combate, usando gateway:", c.errorText);
+                    return false;
+                  }
+                  if (c.type === "start" || c.type === "start-step") {
+                    pending.push(c);
+                    continue;
+                  }
+                  content = true;
+                  for (const p of pending) writer.write(p as never);
+                }
                 writer.write(chunk);
               }
+              if (!content) for (const p of pending) writer.write(p as never);
+              return true;
+            };
+            try {
+              if (geminiModel && (await run(geminiModel, true))) return;
             } catch (error) {
-              if (wroteAny || !geminiModel) throw error; // Gemini (chave do usuário) falhou: usa o gateway
-              console.error("Gateway falhou no combate, usando Gemini:", error);
-              for await (const chunk of makeStream(gateway(CHAT_MODEL)).toUIMessageStream()) writer.write(chunk);
+              console.error("Gemini falhou no combate, usando gateway:", error);
             }
+            await run(gateway(CHAT_MODEL), false);
+          },
+          onError: (error) => {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (/quota|429|rate/i.test(msg)) return "A IA atingiu o limite de uso (sua chave Gemini e os créditos acabaram). Tente mais tarde.";
+            if (/402|credit|payment/i.test(msg)) return "Sem créditos de IA no momento. Tente mais tarde.";
+            return "Falha na narração. Envie de novo.";
           },
           onFinish: async ({ responseMessage }) => {
             await saving;
