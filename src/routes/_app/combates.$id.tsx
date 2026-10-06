@@ -10,7 +10,7 @@ import { useSession } from "@/hooks/use-session";
 import { pickRoomSheet, startRoom } from "@/lib/combat-room.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "@/components/chat/ChatComposer";
-import { SIDE_LABEL, currentCombatant, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
+import { SIDE_LABEL, combatantFromSheet, currentCombatant, normalizeSheet, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
 
 export const Route = createFileRoute("/_app/combates/$id")({
   ssr: false,
@@ -40,6 +40,14 @@ export const Route = createFileRoute("/_app/combates/$id")({
     return { combat, messages };
   },
   component: CombatPage,
+  errorComponent: ({ error, reset }) => (
+    <div className="mx-auto max-w-lg p-8 text-center">
+      <p className="text-foreground">Não consegui abrir este combate.</p>
+      <p className="mt-1 text-xs text-muted-foreground">{error.message}</p>
+      <button onClick={reset} className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">Tentar de novo</button>
+    </div>
+  ),
+  notFoundComponent: () => <p className="p-8 text-center text-muted-foreground">Combate não encontrado ou você não tem acesso.</p>,
 });
 
 const START_TEXT = "Prepare e inicie o combate: busque a ameaça, adicione-a, role a iniciativa de todos e descreva a cena.";
@@ -208,10 +216,29 @@ function CombatPage() {
     queryKey: ["my-sheets-for-room", me],
     enabled: !!me,
     queryFn: async () => {
-      const { data } = await supabase.from("characters").select("id, name").eq("user_id", me!).order("updated_at", { ascending: false });
+      const { data } = await supabase.from("characters").select("id, name, kind, data").eq("user_id", me!).order("updated_at", { ascending: false });
       return data ?? [];
     },
   });
+  const [addSheet, setAddSheet] = useState("");
+  const [addSide, setAddSide] = useState<"player" | "ally" | "enemy">("player");
+
+  async function saveState(next: CombatState) {
+    setState(next);
+    const { error } = await supabase.from("combats").update({ state: next as never, updated_at: new Date().toISOString() }).eq("id", id);
+    if (error) setRoomError(error.message);
+  }
+  function addFromSheet() {
+    const row = mySheets.find((s) => s.id === addSheet);
+    if (!row) return;
+    const c = combatantFromSheet(normalizeSheet(row.data), row.id, addSide);
+    if (addSide === "player") c.userId = me;
+    void saveState({ ...state, combatants: [...state.combatants, c] });
+    setAddSheet("");
+  }
+  function removeCombatant(cid: string) {
+    void saveState({ ...state, combatants: state.combatants.filter((c) => c.id !== cid) });
+  }
 
   // Sala ao vivo: novos membros e mensagens de outros jogadores
   const busyRef = useRef(false);
