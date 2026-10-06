@@ -99,7 +99,11 @@ export const importSheet = createServerFn({ method: "POST" })
       content.push({ type: "file", data: Uint8Array.from(Buffer.from(data.pdfBase64, "base64")), mediaType: "application/pdf" });
     }
 
-    const result = streamText({ model: createGatewayProvider()(CHAT_MODEL), maxRetries: 1, messages: [{ role: "user", content }] });
+    const geminiKey = process.env["GEMINI_API_KEY"];
+    const model = geminiKey
+      ? (await import("@ai-sdk/google")).createGoogleGenerativeAI({ apiKey: geminiKey })("gemini-2.5-flash")
+      : createGatewayProvider()(CHAT_MODEL);
+    const result = streamText({ model, maxRetries: 1, messages: [{ role: "user", content }] });
     const raw = await result.text;
     const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
     let parsed: Record<string, unknown>;

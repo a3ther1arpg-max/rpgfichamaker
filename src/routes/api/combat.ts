@@ -6,6 +6,7 @@ import {
   stepCountIs,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  consumeStream,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
@@ -327,14 +328,14 @@ export const Route = createFileRoute("/api/combat")({
           execute: async ({ writer }) => {
             let wroteAny = false;
             try {
-              for await (const chunk of makeStream(gateway(CHAT_MODEL)).toUIMessageStream()) {
+              for await (const chunk of makeStream(geminiModel ?? gateway(CHAT_MODEL)).toUIMessageStream()) {
                 wroteAny = true;
                 writer.write(chunk);
               }
             } catch (error) {
-              if (wroteAny || !geminiModel) throw error;
+              if (wroteAny || !geminiModel) throw error; // Gemini (chave do usuário) falhou: usa o gateway
               console.error("Gateway falhou no combate, usando Gemini:", error);
-              for await (const chunk of makeStream(geminiModel).toUIMessageStream()) writer.write(chunk);
+              for await (const chunk of makeStream(gateway(CHAT_MODEL)).toUIMessageStream()) writer.write(chunk);
             }
           },
           onFinish: async ({ responseMessage }) => {
@@ -358,7 +359,8 @@ export const Route = createFileRoute("/api/combat")({
           },
         });
 
-        return createUIMessageStreamResponse({ stream });
+        // consumeSseStream: continua gerando e salvando mesmo se o usuário sair da aba
+        return createUIMessageStreamResponse({ stream, consumeSseStream: ({ stream: s }) => { void consumeStream({ stream: s }); } });
       },
     },
   },
