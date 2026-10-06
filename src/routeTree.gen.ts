@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AppBibliotecaRouteImport } from './routes/_app/biblioteca'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiCombatRouteImport } from './routes/api/combat'
+import { Route as FichaTokenRouteImport } from './routes/ficha.$token'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat.index'
 import { Route as AppChatThreadIdRouteImport } from './routes/_app/chat.$threadId'
 import { Route as AppCombatesIndexRouteImport } from './routes/_app/combates.index'
@@ -50,6 +51,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
 const ApiCombatRoute = ApiCombatRouteImport.update({
   id: '/api/combat',
   path: '/api/combat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FichaTokenRoute = FichaTokenRouteImport.update({
+  id: '/ficha/$token',
+  path: '/ficha/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
+  '/ficha/$token': typeof FichaTokenRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
+  '/ficha/$token': typeof FichaTokenRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
@@ -124,6 +132,7 @@ export interface FileRoutesById {
   '/_app/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
+  '/ficha/$token': typeof FichaTokenRoute
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
   '/_app/combates/$id': typeof AppCombatesIdRoute
   '/_app/fichas/$id': typeof AppFichasIdRoute
@@ -140,6 +149,7 @@ export interface FileRouteTypes {
     | '/biblioteca'
     | '/api/chat'
     | '/api/combat'
+    | '/ficha/$token'
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
@@ -154,6 +164,7 @@ export interface FileRouteTypes {
     | '/biblioteca'
     | '/api/chat'
     | '/api/combat'
+    | '/ficha/$token'
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
     | '/_app/biblioteca'
     | '/api/chat'
     | '/api/combat'
+    | '/ficha/$token'
     | '/_app/chat/$threadId'
     | '/_app/combates/$id'
     | '/_app/fichas/$id'
@@ -184,6 +196,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiCombatRoute: typeof ApiCombatRoute
+  FichaTokenRoute: typeof FichaTokenRoute
   ApiPublicEmbedQueueRoute: typeof ApiPublicEmbedQueueRoute
 }
 
@@ -229,6 +242,13 @@ declare module '@tanstack/react-router' {
       path: '/api/combat'
       fullPath: '/api/combat'
       preLoaderRoute: typeof ApiCombatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ficha/$token': {
+      id: '/ficha/$token'
+      path: '/ficha/$token'
+      fullPath: '/ficha/$token'
+      preLoaderRoute: typeof FichaTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/chat/': {
@@ -311,6 +331,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   ApiChatRoute: ApiChatRoute,
   ApiCombatRoute: ApiCombatRoute,
+  FichaTokenRoute: FichaTokenRoute,
   ApiPublicEmbedQueueRoute: ApiPublicEmbedQueueRoute,
 }
 export const routeTree = rootRouteImport
