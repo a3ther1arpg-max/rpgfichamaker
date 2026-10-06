@@ -316,8 +316,43 @@ function CombatPage() {
                 )}
                 <div className="mt-4 space-y-2">
                   <div className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
-                    Mestre da sala {isOwner ? "(você)" : ""} · {state.combatants.filter((c) => c.side === "player").map((c) => c.name).join(", ") || "sem personagem"}
+                    Mestre da sala {isOwner ? "(você)" : ""}
                   </div>
+                  {state.combatants.length > 0 && (
+                    <ul className="space-y-1">
+                      {state.combatants.map((c) => (
+                        <li key={c.id} className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground">
+                          <span>
+                            {c.name} <span className="text-xs text-muted-foreground">· {c.side === "player" ? "Jogador" : `${SIDE_LABEL[c.side]} (IA controla)`}</span>
+                          </span>
+                          {isOwner && (
+                            <button onClick={() => removeCombatant(c.id)} className="text-xs text-muted-foreground hover:text-destructive">Remover</button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {isOwner && (
+                    <div className="rounded-lg border border-dashed border-border p-3">
+                      <p className="text-xs text-muted-foreground">Adicionar ficha ao combate</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <select value={addSheet} onChange={(e) => setAddSheet(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
+                          <option value="">Escolha uma ficha</option>
+                          {mySheets.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                        <select value={addSide} onChange={(e) => setAddSide(e.target.value as "player")} className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
+                          <option value="player">Meu personagem (eu jogo)</option>
+                          <option value="ally">NPC aliado (IA)</option>
+                          <option value="enemy">NPC inimigo (IA)</option>
+                        </select>
+                        <button onClick={addFromSheet} disabled={!addSheet} className="flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-primary disabled:opacity-50">
+                          <Plus className="size-3.5" /> Adicionar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {members.map((m) => (
                     <div key={m.user_id} className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
                       {m.display_name ?? "Jogador"} {m.user_id === me ? "(você)" : ""} ·{" "}
