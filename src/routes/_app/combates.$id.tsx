@@ -10,7 +10,7 @@ import { useSession } from "@/hooks/use-session";
 import { pickRoomSheet, startRoom } from "@/lib/combat-room.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "@/components/chat/ChatComposer";
-import { SIDE_LABEL, currentCombatant, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
+import { SIDE_LABEL, combatantFromSheet, currentCombatant, normalizeSheet, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
 
 export const Route = createFileRoute("/_app/combates/$id")({
   ssr: false,
@@ -40,6 +40,14 @@ export const Route = createFileRoute("/_app/combates/$id")({
     return { combat, messages };
   },
   component: CombatPage,
+  errorComponent: ({ error, reset }) => (
+    <div className="mx-auto max-w-lg p-8 text-center">
+      <p className="text-foreground">Não consegui abrir este combate.</p>
+      <p className="mt-1 text-xs text-muted-foreground">{(error as Error).message}</p>
+      <button onClick={reset} className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">Tentar de novo</button>
+    </div>
+  ),
+  notFoundComponent: () => <p className="p-8 text-center text-muted-foreground">Combate não encontrado ou você não tem acesso.</p>,
 });
 
 const START_TEXT = "Prepare e inicie o combate: busque a ameaça, adicione-a, role a iniciativa de todos e descreva a cena.";
@@ -208,10 +216,29 @@ function CombatPage() {
     queryKey: ["my-sheets-for-room", me],
     enabled: !!me,
     queryFn: async () => {
-      const { data } = await supabase.from("characters").select("id, name").eq("user_id", me!).order("updated_at", { ascending: false });
+      const { data } = await supabase.from("characters").select("id, name, kind, data").eq("user_id", me!).order("updated_at", { ascending: false });
       return data ?? [];
     },
   });
+  const [addSheet, setAddSheet] = useState("");
+  const [addSide, setAddSide] = useState<"player" | "ally" | "enemy">("player");
+
+  async function saveState(next: CombatState) {
+    setState(next);
+    const { error } = await supabase.from("combats").update({ state: next as never, updated_at: new Date().toISOString() }).eq("id", id);
+    if (error) setRoomError(error.message);
+  }
+  function addFromSheet() {
+    const row = mySheets.find((s) => s.id === addSheet);
+    if (!row) return;
+    const c = combatantFromSheet(normalizeSheet(row.data), row.id, addSide);
+    if (addSide === "player") c.userId = me;
+    void saveState({ ...state, combatants: [...state.combatants, c] });
+    setAddSheet("");
+  }
+  function removeCombatant(cid: string) {
+    void saveState({ ...state, combatants: state.combatants.filter((c) => c.id !== cid) });
+  }
 
   // Sala ao vivo: novos membros e mensagens de outros jogadores
   const busyRef = useRef(false);
@@ -289,8 +316,43 @@ function CombatPage() {
                 )}
                 <div className="mt-4 space-y-2">
                   <div className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
-                    Mestre da sala {isOwner ? "(você)" : ""} · {state.combatants.filter((c) => c.side === "player").map((c) => c.name).join(", ") || "sem personagem"}
+                    Mestre da sala {isOwner ? "(você)" : ""}
                   </div>
+                  {state.combatants.length > 0 && (
+                    <ul className="space-y-1">
+                      {state.combatants.map((c) => (
+                        <li key={c.id} className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground">
+                          <span>
+                            {c.name} <span className="text-xs text-muted-foreground">· {c.side === "player" ? "Jogador" : `${SIDE_LABEL[c.side]} (IA controla)`}</span>
+                          </span>
+                          {isOwner && (
+                            <button onClick={() => removeCombatant(c.id)} className="text-xs text-muted-foreground hover:text-destructive">Remover</button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {isOwner && (
+                    <div className="rounded-lg border border-dashed border-border p-3">
+                      <p className="text-xs text-muted-foreground">Adicionar ficha ao combate</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <select value={addSheet} onChange={(e) => setAddSheet(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
+                          <option value="">Escolha uma ficha</option>
+                          {mySheets.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                        <select value={addSide} onChange={(e) => setAddSide(e.target.value as "player")} className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
+                          <option value="player">Meu personagem (eu jogo)</option>
+                          <option value="ally">NPC aliado (IA)</option>
+                          <option value="enemy">NPC inimigo (IA)</option>
+                        </select>
+                        <button onClick={addFromSheet} disabled={!addSheet} className="flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-primary disabled:opacity-50">
+                          <Plus className="size-3.5" /> Adicionar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {members.map((m) => (
                     <div key={m.user_id} className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
                       {m.display_name ?? "Jogador"} {m.user_id === me ? "(você)" : ""} ·{" "}
