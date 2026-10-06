@@ -353,6 +353,44 @@ function SheetPage() {
           </div>
         </Section>
       </div>
+
+      {shareOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={() => setShareOpen(false)}>
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-foreground">Compartilhar ficha</h2>
+              <button onClick={() => setShareOpen(false)} className="text-muted-foreground hover:text-foreground" aria-label="Fechar">
+                <X className="size-5" />
+              </button>
+            </div>
+            {shareUrl ? (
+              <>
+                <p className="text-sm text-muted-foreground">Qualquer pessoa com este link vê a ficha (somente leitura), sem precisar de conta.</p>
+                <div className="mt-3 flex gap-2">
+                  <input readOnly className={`${input} flex-1`} value={shareUrl} onFocus={(e) => e.target.select()} />
+                  <button onClick={copyLink} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                    {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <button onClick={() => changeShare(false)} disabled={shareBusy} className="mt-3 text-xs text-destructive hover:underline disabled:opacity-60">
+                  Desativar link
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">Gere um link público para mostrar esta ficha a outras pessoas. Você pode desativar quando quiser.</p>
+                <button onClick={() => changeShare(true)} disabled={shareBusy} className="mt-3 flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+                  <Share2 className="size-4" /> {shareBusy ? "Gerando..." : "Gerar link público"}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="sheet-print-only">
+        <SheetView s={s} />
+      </div>
     </div>
   );
 }
