@@ -30,4 +30,4 @@ MVP: chat com IA em tópicos + upload de documentos (RAG) + busca web. UI pt-BR,
 - [x] Excluir fichas; fichas do chat salvas só quando pedido (ou pelo botão "Salvar em Fichas")
 - [ ] Modos de uso (CHARACTER, NPC, GM, LORE...)
 - [x] Citações clicáveis com visualizador de trecho e abertura do PDF na página
-- [ ] Combate multijogador: convite por link, sala de espera (cada jogador escolhe sua ficha), iniciar → iniciativa; chat só libera na vez do jogador; IA joga NPCs/ameaça
+- [x] Combate multijogador: convite por link, sala de espera (cada jogador escolhe sua ficha), iniciar → iniciativa; chat só libera na vez do jogador; IA joga NPCs/ameaça
