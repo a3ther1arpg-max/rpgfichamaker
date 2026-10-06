@@ -36,6 +36,7 @@ export type Database = {
           id: string
           kind: string
           name: string
+          public_token: string | null
           system: string | null
           thread_id: string | null
           updated_at: string
@@ -47,6 +48,7 @@ export type Database = {
           id?: string
           kind?: string
           name: string
+          public_token?: string | null
           system?: string | null
           thread_id?: string | null
           updated_at?: string
@@ -58,6 +60,7 @@ export type Database = {
           id?: string
           kind?: string
           name?: string
+          public_token?: string | null
           system?: string | null
           thread_id?: string | null
           updated_at?: string
