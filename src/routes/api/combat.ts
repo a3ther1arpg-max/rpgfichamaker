@@ -161,8 +161,13 @@ export const Route = createFileRoute("/api/combat")({
                 const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 FichaMaker" } });
                 if (!res.ok) return { error: `HTTP ${res.status}` };
                 const text = htmlToText(await res.text());
-                if (text.length < 200) return { error: "Página sem texto legível (provavelmente carrega por JavaScript). Tente search_documents/search_web.", text };
-                return { text: text.slice(0, 15000) };
+                if (text.length >= 400 && !/<div id="(app|root)"><\/div>/.test(text)) return { text: text.slice(0, 15000) };
+                // Sites que montam a página por JavaScript (ex.: CRIS): leitor que renderiza a página
+                const r2 = await fetch(`https://r.jina.ai/${url}`, { headers: { Accept: "text/plain" } });
+                const md = r2.ok ? await r2.text() : "";
+                if (/precisa estar logado/i.test(md)) return { error: "A página exige login. Peça ao usuário um link público/compartilhado ou use search_documents/search_web." };
+                if (md.length < 200) return { error: "Página sem texto legível. Use search_documents/search_web." };
+                return { text: md.slice(0, 15000) };
               } catch (e) {
                 return { error: e instanceof Error ? e.message : "Falha ao ler" };
               }

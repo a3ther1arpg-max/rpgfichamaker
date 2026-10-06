@@ -38,6 +38,8 @@ export const Route = createFileRoute("/_app/combates/$id")({
   component: CombatPage,
 });
 
+const START_TEXT = "Prepare e inicie o combate: busque a ameaça, adicione-a, role a iniciativa de todos e descreva a cena.";
+
 const TOOL_LABEL: Record<string, string> = {
   read_url: "Lendo a página da ameaça",
   search_documents: "Consultando seus livros",
@@ -184,10 +186,12 @@ function CombatPage() {
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!started.current && initial.length === 0) {
+    if (started.current || initial.length > 0) return;
+    const t = setTimeout(() => {
       started.current = true;
-      sendMessage({ text: "Prepare e inicie o combate: busque a ameaça, adicione-a, role a iniciativa de todos e descreva a cena." });
-    }
+      sendMessage({ text: START_TEXT });
+    }, 400);
+    return () => clearTimeout(t);
   }, [initial.length, sendMessage]);
   useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, status]);
 
@@ -202,6 +206,13 @@ function CombatPage() {
         </div>
         <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
+            {messages.length === 0 && !busy && (
+              <div className="py-16 text-center">
+                <button onClick={() => sendMessage({ text: START_TEXT })} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                  <Swords className="size-4" /> Começar combate
+                </button>
+              </div>
+            )}
             {messages.map((m) => (
               <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
                 {m.role === "user" ? (
