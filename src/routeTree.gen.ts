@@ -14,8 +14,11 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AppBibliotecaRouteImport } from './routes/_app/biblioteca'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiCombatRouteImport } from './routes/api/combat'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat.index'
 import { Route as AppChatThreadIdRouteImport } from './routes/_app/chat.$threadId'
+import { Route as AppCombatesIndexRouteImport } from './routes/_app/combates.index'
+import { Route as AppCombatesIdRouteImport } from './routes/_app/combates.$id'
 import { Route as AppFichasIndexRouteImport } from './routes/_app/fichas.index'
 import { Route as AppFichasIdRouteImport } from './routes/_app/fichas.$id'
 import { Route as ApiPublicEmbedQueueRouteImport } from './routes/api/public/embed-queue'
@@ -44,6 +47,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCombatRoute = ApiCombatRouteImport.update({
+  id: '/api/combat',
+  path: '/api/combat',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
   id: '/chat/',
   path: '/chat/',
@@ -52,6 +60,16 @@ const AppChatIndexRoute = AppChatIndexRouteImport.update({
 const AppChatThreadIdRoute = AppChatThreadIdRouteImport.update({
   id: '/chat/$threadId',
   path: '/chat/$threadId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCombatesIndexRoute = AppCombatesIndexRouteImport.update({
+  id: '/combates/',
+  path: '/combates/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCombatesIdRoute = AppCombatesIdRouteImport.update({
+  id: '/combates/$id',
+  path: '/combates/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFichasIndexRoute = AppFichasIndexRouteImport.update({
@@ -75,10 +93,13 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/combat': typeof ApiCombatRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
+  '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/chat/': typeof AppChatIndexRoute
+  '/combates/': typeof AppCombatesIndexRoute
   '/fichas/': typeof AppFichasIndexRoute
 }
 export interface FileRoutesByTo {
@@ -86,10 +107,13 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/combat': typeof ApiCombatRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
+  '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/chat': typeof AppChatIndexRoute
+  '/combates': typeof AppCombatesIndexRoute
   '/fichas': typeof AppFichasIndexRoute
 }
 export interface FileRoutesById {
@@ -99,10 +123,13 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_app/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/combat': typeof ApiCombatRoute
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
+  '/_app/combates/$id': typeof AppCombatesIdRoute
   '/_app/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/_app/chat/': typeof AppChatIndexRoute
+  '/_app/combates/': typeof AppCombatesIndexRoute
   '/_app/fichas/': typeof AppFichasIndexRoute
 }
 export interface FileRouteTypes {
@@ -112,10 +139,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/biblioteca'
     | '/api/chat'
+    | '/api/combat'
     | '/chat/$threadId'
+    | '/combates/$id'
     | '/fichas/$id'
     | '/api/public/embed-queue'
     | '/chat/'
+    | '/combates/'
     | '/fichas/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -123,10 +153,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/biblioteca'
     | '/api/chat'
+    | '/api/combat'
     | '/chat/$threadId'
+    | '/combates/$id'
     | '/fichas/$id'
     | '/api/public/embed-queue'
     | '/chat'
+    | '/combates'
     | '/fichas'
   id:
     | '__root__'
@@ -135,10 +168,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_app/biblioteca'
     | '/api/chat'
+    | '/api/combat'
     | '/_app/chat/$threadId'
+    | '/_app/combates/$id'
     | '/_app/fichas/$id'
     | '/api/public/embed-queue'
     | '/_app/chat/'
+    | '/_app/combates/'
     | '/_app/fichas/'
   fileRoutesById: FileRoutesById
 }
@@ -147,6 +183,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiCombatRoute: typeof ApiCombatRoute
   ApiPublicEmbedQueueRoute: typeof ApiPublicEmbedQueueRoute
 }
 
@@ -187,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/combat': {
+      id: '/api/combat'
+      path: '/api/combat'
+      fullPath: '/api/combat'
+      preLoaderRoute: typeof ApiCombatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/chat/': {
       id: '/_app/chat/'
       path: '/chat'
@@ -199,6 +243,20 @@ declare module '@tanstack/react-router' {
       path: '/chat/$threadId'
       fullPath: '/chat/$threadId'
       preLoaderRoute: typeof AppChatThreadIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/combates/': {
+      id: '/_app/combates/'
+      path: '/combates'
+      fullPath: '/combates/'
+      preLoaderRoute: typeof AppCombatesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/combates/$id': {
+      id: '/_app/combates/$id'
+      path: '/combates/$id'
+      fullPath: '/combates/$id'
+      preLoaderRoute: typeof AppCombatesIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/fichas/': {
@@ -228,16 +286,20 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppBibliotecaRoute: typeof AppBibliotecaRoute
   AppChatThreadIdRoute: typeof AppChatThreadIdRoute
+  AppCombatesIdRoute: typeof AppCombatesIdRoute
   AppFichasIdRoute: typeof AppFichasIdRoute
   AppChatIndexRoute: typeof AppChatIndexRoute
+  AppCombatesIndexRoute: typeof AppCombatesIndexRoute
   AppFichasIndexRoute: typeof AppFichasIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppBibliotecaRoute: AppBibliotecaRoute,
   AppChatThreadIdRoute: AppChatThreadIdRoute,
+  AppCombatesIdRoute: AppCombatesIdRoute,
   AppFichasIdRoute: AppFichasIdRoute,
   AppChatIndexRoute: AppChatIndexRoute,
+  AppCombatesIndexRoute: AppCombatesIndexRoute,
   AppFichasIndexRoute: AppFichasIndexRoute,
 }
 
@@ -248,6 +310,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiCombatRoute: ApiCombatRoute,
   ApiPublicEmbedQueueRoute: ApiPublicEmbedQueueRoute,
 }
 export const routeTree = rootRouteImport
