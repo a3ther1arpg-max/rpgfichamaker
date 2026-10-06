@@ -1,9 +1,12 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, Plus, Save, Trash2, Wand2, X } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, ArrowLeft, Check, Copy, FileDown, Plus, Save, Share2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { SheetView } from "@/components/SheetView";
+import { toggleSheetShare } from "@/lib/share.functions";
 import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
 export const Route = createFileRoute("/_app/fichas/$id")({
@@ -19,9 +22,9 @@ export const Route = createFileRoute("/_app/fichas/$id")({
     ],
   }),
   loader: async ({ params }) => {
-    const { data } = await supabase.from("characters").select("id, data").eq("id", params.id).maybeSingle();
+    const { data } = await supabase.from("characters").select("id, data, public_token").eq("id", params.id).maybeSingle();
     if (!data) throw notFound();
-    return { id: data.id, sheet: normalizeSheet(data.data) };
+    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token };
   },
   component: SheetPage,
 });
