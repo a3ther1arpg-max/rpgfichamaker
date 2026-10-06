@@ -11,7 +11,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
-const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
+const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 
 function buildPrompt(stateJson: string, sheetsText: string, system: string) {
   return `Você é o MESTRE NARRADOR de um combate de RPG de mesa (${system === "t20" ? "Tormenta20" : system === "ordem" ? "Ordem Paranormal" : system}). Responda SEMPRE em português brasileiro, com narração cinematográfica, tensa e envolvente, mas objetiva (2 a 5 parágrafos curtos por turno).

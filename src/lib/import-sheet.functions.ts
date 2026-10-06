@@ -101,7 +101,7 @@ export const importSheet = createServerFn({ method: "POST" })
 
     const geminiKey = process.env["GEMINI_API_KEY"];
     const model = geminiKey
-      ? (await import("@ai-sdk/google")).createGoogleGenerativeAI({ apiKey: geminiKey })("gemini-2.5-flash")
+      ? (await import("@ai-sdk/google")).createGoogleGenerativeAI({ apiKey: geminiKey })("gemini-3.8-flash")
       : createGatewayProvider()(CHAT_MODEL);
     const result = streamText({ model, maxRetries: 1, messages: [{ role: "user", content }] });
     const raw = await result.text;
