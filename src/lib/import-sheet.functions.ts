@@ -26,15 +26,15 @@ function htmlToText(html: string) {
 
 type FsValue = Record<string, unknown>;
 function fsToJs(v: FsValue): unknown {
-  if ("stringValue" in v) return v.stringValue;
-  if ("integerValue" in v) return Number(v.integerValue);
-  if ("doubleValue" in v) return v.doubleValue;
-  if ("booleanValue" in v) return v.booleanValue;
+  if ("stringValue" in v) return v["stringValue"];
+  if ("integerValue" in v) return Number(v["integerValue"]);
+  if ("doubleValue" in v) return v["doubleValue"];
+  if ("booleanValue" in v) return v["booleanValue"];
   if ("nullValue" in v) return null;
-  if ("timestampValue" in v) return v.timestampValue;
-  if ("arrayValue" in v) return ((v.arrayValue as { values?: FsValue[] }).values ?? []).map(fsToJs);
+  if ("timestampValue" in v) return v["timestampValue"];
+  if ("arrayValue" in v) return ((v["arrayValue"] as { values?: FsValue[] }).values ?? []).map(fsToJs);
   if ("mapValue" in v) {
-    const f = (v.mapValue as { fields?: Record<string, FsValue> }).fields ?? {};
+    const f = (v["mapValue"] as { fields?: Record<string, FsValue> }).fields ?? {};
     return Object.fromEntries(Object.entries(f).map(([k, x]) => [k, fsToJs(x)]));
   }
   return null;
@@ -93,7 +93,7 @@ export const importSheet = createServerFn({ method: "POST" })
     if (!text && !data.pdfBase64) throw new Error("Envie um link ou um PDF.");
 
     const content: ({ type: "text"; text: string } | { type: "file"; data: Uint8Array; mediaType: string })[] = [
-      { type: "text", text: `${PROMPT}\n\nCONTEÚDO DA FICHA:\n${text.slice(0, 60000) || "(veja o PDF anexo)"}` },
+      { type: "text", text: `${PROMPT}\n\nCONTEÚDO DA FICHA:\n${text.slice(0, 150000) || "(veja o PDF anexo)"}` },
     ];
     if (data.pdfBase64) {
       content.push({ type: "file", data: Uint8Array.from(Buffer.from(data.pdfBase64, "base64")), mediaType: "application/pdf" });
