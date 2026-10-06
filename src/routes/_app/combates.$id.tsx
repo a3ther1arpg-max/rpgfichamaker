@@ -186,7 +186,6 @@ function CombatPage() {
   );
   const { messages, sendMessage, status, stop, error, setMessages } = useChat({ id: `combat-${id}`, transport, messages: initial });
   const busy = status === "submitted" || status === "streaming";
-  const started = useRef(false);
   const bottom = useRef<HTMLDivElement>(null);
 
   const { session } = useSession();
