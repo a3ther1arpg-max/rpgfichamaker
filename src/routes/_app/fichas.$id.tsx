@@ -189,6 +189,20 @@ function SheetPage() {
         <span className="truncate font-display font-semibold text-foreground">{s.name}</span>
         <div className="ml-auto flex gap-2">
           <button
+            onClick={() => setShareOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+            title="Gerar link público da ficha"
+          >
+            <Share2 className="size-4 text-primary" /> Compartilhar
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+            title="Exportar a ficha em PDF"
+          >
+            <FileDown className="size-4 text-primary" /> PDF
+          </button>
+          <button
             onClick={() => set(validateSheet(s).sheet)}
             className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
             title="Recalcula PV, PE, SAN e PM pelas regras"
