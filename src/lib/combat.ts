@@ -84,7 +84,7 @@ export { normalizeSheet };
 /** Rolagem com expressões como 2d6+1d4+3, 1d20-1, 3d20kh1 (maior). */
 export function rollExpression(expression: string) {
   const expr = expression.replace(/\s+/g, "").toLowerCase();
-  if (!/^[0-9d+\-kh l]+$/.test(expr.replace(/kh|kl/g, ""))) return { error: "Expressão inválida" };
+  if (!expr) return { error: "Expressão vazia" };
   const terms = expr.match(/[+-]?[^+-]+/g) ?? [];
   let total = 0;
   const detail: string[] = [];
