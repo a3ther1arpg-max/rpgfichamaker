@@ -1,3 +1,4 @@
+import { getDocumentUrl } from "@/lib/public-docs.functions";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -134,10 +135,12 @@ export function CitationList({ citations }: { citations: Citation[] }) {
 
   async function openPdf(c: Citation) {
     if (!c.document_id) return;
-    const { data: doc } = await supabase.from("documents").select("storage_path").eq("id", c.document_id).maybeSingle();
-    if (!doc) return;
-    const { data } = await supabase.storage.from("documents").createSignedUrl(doc.storage_path, 3600);
-    if (data?.signedUrl) window.open(`${data.signedUrl}#page=${c.page ?? 1}`, "_blank", "noopener");
+    try {
+      const { url } = await getDocumentUrl({ data: { id: c.document_id } });
+      window.open(`${url}#page=${c.page ?? 1}`, "_blank", "noopener");
+    } catch {
+      /* sem acesso */
+    }
   }
 
   return (
