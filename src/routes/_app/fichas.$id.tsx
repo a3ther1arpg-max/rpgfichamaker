@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, Check, Plus, Save, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
 import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
 export const Route = createFileRoute("/_app/fichas/$id")({
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_app/fichas/$id")({
   component: SheetPage,
 });
 
-const input = "w-full rounded-md border border-border bg-input/40 px-2 py-1 text-sm text-foreground focus:border-primary focus:outline-none";
+const input = "min-w-0 w-full rounded-md border border-border bg-input/40 px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none";
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -112,20 +113,36 @@ function SheetPage() {
   const listEditor = (key: ListKey, cols: { k: string; label: string; w?: string; num?: boolean }[]) => (
     <div className="space-y-2">
       {(s[key] as Record<string, unknown>[]).map((row, i) => (
-        <div key={i} className="flex items-start gap-2">
-          {cols.map((c) => (
-            <input
-              key={c.k}
-              placeholder={c.label}
-              type={c.num ? "number" : "text"}
-              className={`${input} ${c.w ?? "flex-1"}`}
-              value={(row[c.k] as string | number | undefined) ?? ""}
-              onChange={(e) => updateItem(key, i, { [c.k]: c.num ? Number(e.target.value) : e.target.value })}
-            />
-          ))}
-          <button onClick={() => removeItem(key, i)} className="p-1.5 text-muted-foreground hover:text-destructive" aria-label="Remover">
+        <div key={i} className="relative grid min-w-0 grid-cols-2 gap-2 border-b border-border pb-3 pr-9 last:border-b-0">
+          {cols.map((c) => {
+            const multiline = c.k === "name" || c.k === "description" || c.k === "notes";
+            const value = (row[c.k] as string | number | undefined) ?? "";
+            return (
+              <label key={c.k} className={`min-w-0 ${multiline ? "col-span-2" : ""}`}>
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">{c.label}</span>
+                {multiline ? (
+                  <textarea
+                    rows={c.k === "name" ? 2 : 3}
+                    placeholder={c.label}
+                    className={`${input} resize-y leading-relaxed`}
+                    value={value}
+                    onChange={(e) => updateItem(key, i, { [c.k]: e.target.value })}
+                  />
+                ) : (
+                  <input
+                    placeholder={c.label}
+                    type={c.num ? "number" : "text"}
+                    className={input}
+                    value={value}
+                    onChange={(e) => updateItem(key, i, { [c.k]: c.num ? Number(e.target.value) : e.target.value })}
+                  />
+                )}
+              </label>
+            );
+          })}
+          <Button variant="ghost" size="icon" onClick={() => removeItem(key, i)} className="absolute right-0 top-5 size-8 text-muted-foreground hover:text-destructive" aria-label={`Remover ${String(row["name"] || "registro")}`} title="Remover registro">
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
       ))}
       {(s[key] as unknown[]).length === 0 && <p className="text-sm text-muted-foreground">Nada aqui ainda.</p>}
