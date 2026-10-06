@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ScrollText, Trash2 } from "lucide-react";
+import { ImportSheetButton } from "@/components/ImportSheet";
 import { supabase } from "@/integrations/supabase/client";
 import { KIND_LABEL, SYSTEM_LABEL, normalizeSheet, validateSheet, type SystemId } from "@/lib/sheets";
 
@@ -78,7 +79,8 @@ function FichasPage() {
             <h1 className="font-display text-3xl font-bold text-foreground text-glow-crimson">Fichas</h1>
             <p className="mt-1 text-sm text-muted-foreground">Peça uma ficha no chat ou crie uma em branco.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <ImportSheetButton />
             <button onClick={() => create("ordem")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
               <Plus className="size-4" /> Ordem Paranormal
             </button>

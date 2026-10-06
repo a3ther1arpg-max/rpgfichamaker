@@ -77,7 +77,7 @@ export const importSheet = createServerFn({ method: "POST" })
     }
     if (typeof parsed["error"] === "string") throw new Error(parsed["error"]);
 
-    const { sheet, issues } = validateSheet(normalizeSheet(parsed));
+    const { sheet, issues } = validateSheet(normalizeSheet(parsed), { autoFix: false });
     const { data: row, error } = await context.supabase
       .from("characters")
       .insert({ user_id: context.userId, name: sheet.name || "Ficha importada", system: sheet.system, kind: sheet.kind, data: sheet as never })
