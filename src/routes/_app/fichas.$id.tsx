@@ -140,7 +140,7 @@ function SheetPage() {
               </label>
             );
           })}
-          <Button variant="ghost" size="icon" onClick={() => removeItem(key, i)} className="absolute right-0 top-5 size-8 text-muted-foreground hover:text-destructive" aria-label={`Remover ${String(row.name || "registro")}`} title="Remover registro">
+          <Button variant="ghost" size="icon" onClick={() => removeItem(key, i)} className="absolute right-0 top-5 size-8 text-muted-foreground hover:text-destructive" aria-label={`Remover ${String(row["name"] || "registro")}`} title="Remover registro">
             <X className="size-4" />
           </Button>
         </div>
