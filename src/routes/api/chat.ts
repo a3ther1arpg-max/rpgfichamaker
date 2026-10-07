@@ -226,22 +226,43 @@ export const Route = createFileRoute("/api/chat")({
         const stream = createUIMessageStream({
           originalMessages: messages,
           execute: async ({ writer }) => {
-            let wroteAny = false;
+            // Erros do modelo chegam como chunk "error". Se o Gemini falhar antes de qualquer
+            // conteúdo, troca para o gateway sem o usuário perceber.
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const run = async (model: any, canFallback: boolean) => {
+              const pending: unknown[] = [];
+              let content = false;
+              for await (const chunk of makeStream(model).toUIMessageStream()) {
+                const c = chunk as { type: string; errorText?: string };
+                if (!content) {
+                  if (c.type === "error" && canFallback) {
+                    console.error("Gemini falhou no chat, usando gateway:", c.errorText);
+                    return false;
+                  }
+                  if (c.type === "start" || c.type === "start-step") {
+                    pending.push(c);
+                    continue;
+                  }
+                  content = true;
+                  for (const p of pending) writer.write(p as never);
+                }
+                writer.write(chunk);
+              }
+              if (!content) for (const p of pending) writer.write(p as never);
+              return true;
+            };
             try {
-              const primary = makeStream(geminiModel ?? gateway(CHAT_MODEL));
-              for await (const chunk of primary.toUIMessageStream()) {
-                wroteAny = true;
-                writer.write(chunk);
-              }
+              if (geminiModel && (await run(geminiModel, true))) return;
             } catch (error) {
-              // Só faz fallback se nada foi enviado ainda e a chave do Gemini existe
-              if (wroteAny || !geminiModel) throw error; // Gemini (chave do usuário) falhou: usa o gateway
-              console.error("Gateway falhou, usando Gemini como fallback:", error);
-              const fallback = makeStream(gateway(CHAT_MODEL));
-              for await (const chunk of fallback.toUIMessageStream()) {
-                writer.write(chunk);
-              }
+              console.error("Gemini falhou no chat, usando gateway:", error);
             }
+            await run(gateway(CHAT_MODEL), false);
+          },
+          onError: (error) => {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (/quota|429|rate/i.test(msg)) return "A IA atingiu o limite de uso. Tente de novo em alguns minutos.";
+            if (/402|credit|payment/i.test(msg)) return "Sem créditos de IA no momento. Tente mais tarde.";
+            return "Falha ao responder. Envie de novo.";
           },
           onFinish: async ({ responseMessage }) => {
             const text = responseMessage.parts

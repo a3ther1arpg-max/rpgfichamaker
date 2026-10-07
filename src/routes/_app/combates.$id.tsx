@@ -199,7 +199,13 @@ function CombatPage() {
         api: "/api/combat",
         body: { combatId: id },
         headers: async () => {
-          const { data } = await supabase.auth.getSession();
+          // Renova o login se estiver vencendo, para não dar "Não autorizado"
+          let { data } = await supabase.auth.getSession();
+          const exp = data.session?.expires_at ?? 0;
+          if (!data.session || exp * 1000 < Date.now() + 60_000) {
+            const r = await supabase.auth.refreshSession();
+            if (r.data.session) data = { session: r.data.session };
+          }
           return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
         },
       }),

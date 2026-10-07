@@ -79,7 +79,8 @@ function BibliotecaPage() {
   const publicDocs = documents.filter((d) => d.visibility === "public" && d.status === "ready");
 
   async function toggleVisibility(id: string, isPublic: boolean) {
-    await supabase.from("documents").update({ visibility: isPublic ? "private" : "public" }).eq("id", id);
+    const { error } = await supabase.from("documents").update({ visibility: isPublic ? "private" : "public" }).eq("id", id);
+    if (error) alert(`Não foi possível mudar: ${error.message}`);
     queryClient.invalidateQueries({ queryKey: ["documents"] });
   }
 
@@ -379,7 +380,7 @@ function BibliotecaPage() {
                       <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
                     </button>
                   )}
-                  {doc.status === "ready" && (
+                  {doc.status !== "error" && (
                     <button
                       onClick={() => toggleVisibility(doc.id, doc.visibility === "public")}
                       title={doc.visibility === "public" ? "Público — clique para tornar privado" : "Privado — clique para publicar"}
