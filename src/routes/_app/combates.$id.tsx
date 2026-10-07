@@ -289,7 +289,11 @@ function CombatPage() {
     }
   }
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, status]);
+  // Chaves obrigatórias: no Chrome novo scrollIntoView devolve uma Promise, e o React
+  // tentaria chamá-la como limpeza do efeito ("l is not a function").
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, status]);
 
   const cur = currentCombatant(state);
   const inLobby = state.status === "setup" && messages.length === 0 && !busy;
