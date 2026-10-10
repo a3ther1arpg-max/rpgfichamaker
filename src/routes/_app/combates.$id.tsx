@@ -214,6 +214,7 @@ function CombatPage() {
   const { messages, sendMessage, status, stop, error, setMessages } = useChat({ id: `combat-${id}`, transport, messages: initial });
   const busy = status === "submitted" || status === "streaming";
   const bottom = useRef<HTMLDivElement>(null);
+  const scrollBox = useRef<HTMLDivElement>(null);
 
   const { session } = useSession();
   const me = session?.user.id;
@@ -295,10 +296,21 @@ function CombatPage() {
     }
   }
 
-  // Chaves obrigatórias: no Chrome novo scrollIntoView devolve uma Promise, e o React
-  // tentaria chamá-la como limpeza do efeito ("l is not a function").
+  // Só segue o fim da conversa se o usuário já estiver perto do fim (não puxa quem subiu para ler).
+  const stick = useRef(true);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollBox.current;
+    if (!el) return;
+    const onScroll = () => {
+      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [messages.length === 0]);
+  // Chaves obrigatórias: no Chrome novo scrollIntoView devolve uma Promise ("l is not a function").
+  useEffect(() => {
+    const el = scrollBox.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, status]);
 
   const cur = currentCombatant(state);
@@ -319,7 +331,7 @@ function CombatPage() {
           <h1 className="truncate font-display text-lg font-bold text-foreground text-glow-crimson">{combat.title}</h1>
           {cur && <p className="text-xs text-muted-foreground">Vez de <span className="text-primary">{cur.name}</span></p>}
         </div>
-        <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
+        <div ref={scrollBox} className="scrollbar-thin-dark flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
             {inLobby && (
               <div className="rounded-2xl border border-border bg-card p-5">
