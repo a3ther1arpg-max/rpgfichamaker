@@ -13,7 +13,7 @@
 
 ## Arquitetura
 - Chat streaming: rota de servidor `src/routes/api/chat.ts` (não createServerFn) — precisa de stream; auth via bearer token verificado com supabaseAdmin.
-- Modelo de chat: Gemini direto com GEMINI_API_KEY (`@ai-sdk/google`) como principal em chat, combate e importação — o usuário quer usar a própria chave; o Lovable AI Gateway é só reserva se o Gemini falhar antes do primeiro chunk.
+- Modelo de chat: Gemini direto (GEMINI_API_KEY) é o principal; Kimi K3 via NVIDIA (NVIDIA_API_KEY, `src/lib/kimi.server.ts`) é a 1ª reserva e o Lovable AI Gateway a última — o usuário quer usar as próprias chaves; troca só se o modelo falhar antes do primeiro conteúdo.
 - Respostas continuam no servidor se o usuário sair (consumeSseStream) e são salvas no onFinish; o chat busca a resposta no banco ao voltar.
 - Biblioteca pública: `documents.visibility='public'` é legível por qualquer logado e entra no `match_chunks`; PDFs abrem via `getDocumentUrl` (assina com admin após checar acesso por RLS). Fichas com `public_token` aparecem em "Fichas públicas". Listas próprias filtram por user_id.
 - Embeddings: `google/gemini-embedding-2` com 1536 dimensões; coluna `document_chunks.embedding vector(1536)` e função `match_chunks`. Não mudar dimensões sem re-embedar tudo.

@@ -254,7 +254,14 @@ export const Route = createFileRoute("/api/chat")({
             try {
               if (geminiModel && (await run(geminiModel, true))) return;
             } catch (error) {
-              console.error("Gemini falhou no chat, usando gateway:", error);
+              console.error("Gemini falhou no chat:", error);
+            }
+            const { createKimiModel } = await import("@/lib/kimi.server");
+            const kimi = createKimiModel();
+            try {
+              if (kimi && (await run(kimi, true))) return;
+            } catch (error) {
+              console.error("Kimi falhou no chat:", error);
             }
             await run(gateway(CHAT_MODEL), false);
           },
