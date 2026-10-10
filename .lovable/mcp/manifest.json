@@ -13,7 +13,7 @@
   "mcp": {
     "server": {
       "name": "vozes-do-projeto",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "title": "Vozes Do Projeto"
     },
     "tools": [
@@ -70,6 +70,119 @@
           },
           "required": [
             "id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "create_sheet",
+        "title": "Criar ficha",
+        "description": "Cria uma nova ficha para o usuário conectado. 'sheet' segue o formato de get_sheet (system, kind, name, level, className, attributes, pv, pe, san, pm, defense, skills, abilities, rituals, attacks, inventory...). Valida pelas regras do sistema; erros bloqueiam o salvamento, a não ser que allow_errors=true.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "sheet": {
+              "type": "object",
+              "additionalProperties": {},
+              "description": "Dados da ficha no formato de get_sheet.data."
+            },
+            "apply_rules": {
+              "type": "boolean",
+              "description": "Corrigir automaticamente PV/PE/SAN/PM pelas regras (padrão true)."
+            },
+            "allow_errors": {
+              "type": "boolean",
+              "description": "Salvar mesmo com erros de validação (padrão false)."
+            }
+          },
+          "required": [
+            "sheet"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "update_sheet",
+        "title": "Atualizar ficha",
+        "description": "Atualiza uma ficha existente do usuário pelo id. 'changes' é mesclado sobre os dados atuais (campos omitidos são mantidos; listas como skills/inventory são substituídas inteiras, então envie a lista completa). Valida antes de salvar; erros bloqueiam o salvamento, a não ser que allow_errors=true.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Id da ficha, vindo de list_sheets."
+            },
+            "changes": {
+              "type": "object",
+              "additionalProperties": {},
+              "description": "Campos a alterar, no formato de get_sheet.data."
+            },
+            "apply_rules": {
+              "type": "boolean",
+              "description": "Corrigir automaticamente PV/PE/SAN/PM pelas regras (padrão false)."
+            },
+            "allow_errors": {
+              "type": "boolean",
+              "description": "Salvar mesmo com erros de validação (padrão false)."
+            }
+          },
+          "required": [
+            "id",
+            "changes"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "delete_sheet",
+        "title": "Excluir ficha",
+        "description": "Exclui permanentemente uma ficha do usuário. Peça confirmação ao usuário antes. Exige confirm=true e confirm_name igual ao nome atual da ficha.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Id da ficha."
+            },
+            "confirm": {
+              "type": "boolean",
+              "description": "Precisa ser true, após o usuário confirmar a exclusão."
+            },
+            "confirm_name": {
+              "type": "string",
+              "description": "Nome exato da ficha, para confirmar."
+            }
+          },
+          "required": [
+            "id",
+            "confirm",
+            "confirm_name"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"
