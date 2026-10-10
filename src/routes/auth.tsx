@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { Dices } from "lucide-react";
+import { oauthReturnPath } from "@/lib/oauth-return-path";
+
+const NEXT_KEY = "fichamaker:auth-next";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -11,11 +14,13 @@ export const Route = createFileRoute("/auth")({
       { name: "description", content: "Acesse o FichaMaker, sua plataforma de IA para RPG de mesa." },
     ],
   }),
+  validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s.next) }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { next } = Route.useSearch();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,11 +29,18 @@ function AuthPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (next !== "/") sessionStorage.setItem(NEXT_KEY, next);
+    const go = () => {
+      const target = oauthReturnPath(sessionStorage.getItem(NEXT_KEY) ?? next);
+      sessionStorage.removeItem(NEXT_KEY);
+      if (target !== "/") window.location.assign(target);
+      else navigate({ to: "/chat" });
+    };
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) navigate({ to: "/chat" });
+      if (session) go();
     });
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/chat" });
+      if (data.session) go();
     });
     return () => sub.subscription.unsubscribe();
   }, [navigate]);
@@ -46,7 +58,7 @@ function AuthPage() {
         const { error } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: new URL(next === "/" ? "/" : `/auth?next=${encodeURIComponent(next)}`, window.location.origin).href },
         });
         if (error) throw error;
         setMessage("Conta criada! Confira seu e-mail para confirmar o cadastro.");
