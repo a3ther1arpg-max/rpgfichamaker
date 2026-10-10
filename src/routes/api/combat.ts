@@ -386,6 +386,12 @@ export const Route = createFileRoute("/api/combat")({
               if (!content) for (const p of pending) writer.write(p as never);
               return true;
             };
+            // Ordem: IA do Lovable primeiro; Gemini e Kimi como reserva.
+            try {
+              if (await run(gateway(CHAT_MODEL), true)) return;
+            } catch (error) {
+              console.error("Gateway falhou no combate:", error);
+            }
             try {
               if (geminiModel && (await run(geminiModel, true))) return;
             } catch (error) {
