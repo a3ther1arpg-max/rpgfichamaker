@@ -14,7 +14,7 @@ export const Route = createFileRoute("/auth")({
       { name: "description", content: "Acesse o FichaMaker, sua plataforma de IA para RPG de mesa." },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>) => ({ next: s.next === undefined ? undefined : oauthReturnPath(s.next) }),
+  validateSearch: (s: Record<string, unknown>): { next?: string } => ({ next: s['next'] === undefined ? undefined : oauthReturnPath(s['next']) }),
   component: AuthPage,
 });
 
