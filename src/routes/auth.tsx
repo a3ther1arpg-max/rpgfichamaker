@@ -14,13 +14,13 @@ export const Route = createFileRoute("/auth")({
       { name: "description", content: "Acesse o FichaMaker, sua plataforma de IA para RPG de mesa." },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s.next) }),
+  validateSearch: (s: Record<string, unknown>) => ({ next: s.next === undefined ? undefined : oauthReturnPath(s.next) }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
-  const { next } = Route.useSearch();
+  const next = Route.useSearch().next ?? "/";
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -73,7 +73,7 @@ function AuthPage() {
   async function handleGoogle() {
     setError(null);
     const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
+      redirect_uri: `${window.location.origin}/auth`,
     });
     if (result.error) setError("Não foi possível entrar com o Google. Tente novamente.");
   }
