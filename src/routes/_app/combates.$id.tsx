@@ -306,7 +306,7 @@ function CombatPage() {
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
-  }, [inLobby]);
+  }, [messages.length === 0]);
   // Chaves obrigatórias: no Chrome novo scrollIntoView devolve uma Promise ("l is not a function").
   useEffect(() => {
     const el = scrollBox.current;
