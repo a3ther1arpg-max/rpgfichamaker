@@ -29,3 +29,4 @@
 
 - Combate: estado em `combats.state` (modelo em `src/lib/combat.ts`); a IA altera só via ferramentas em `src/routes/api/combat.ts`, que persistem e o painel recebe por realtime — o painel é a fonte da verdade, não o texto.
 - Combate multijogador: `combat_members` + `combats.invite_code`; acesso via `can_view_combat`; `/api/combat` trava pela vez (`Combatant.userId`) e usa o histórico do banco para todos verem o mesmo; sala/entrada/início em `src/lib/combat-room.functions.ts`.
+- MCP: servidor em `src/lib/mcp/` (defineMcp, uma ferramenta por arquivo), protegido por OAuth do backend; ferramentas usam o token do usuário (RLS), nunca o admin. Consentimento em `src/routes/[.]lovable.oauth.consent.tsx`; `/auth?next=` devolve ao consentimento.
