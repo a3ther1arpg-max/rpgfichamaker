@@ -1,11 +1,19 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/hooks/use-session";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, Plus, ScrollText, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Globe, Lock, Plus, Search, Settings, Trash2 } from "lucide-react";
 import { ImportSheetButton } from "@/components/ImportSheet";
+import { CharacterAvatar } from "@/components/sheet/CharacterAvatar";
 import { supabase } from "@/integrations/supabase/client";
-import { KIND_LABEL, SYSTEM_LABEL, normalizeSheet, validateSheet, type SystemId } from "@/lib/sheets";
+import { KIND_LABEL, normalizeSheet, validateSheet, type Sheet, type SystemId } from "@/lib/sheets";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export const Route = createFileRoute("/_app/fichas/")({
   ssr: false,
@@ -22,20 +30,36 @@ export const Route = createFileRoute("/_app/fichas/")({
   component: FichasPage,
 });
 
+type Row = { id: string; user_id: string; name: string; data: unknown; created_at: string; updated_at: string; is_public: boolean };
+
+const SYSTEMS: { k: SystemId; l: string }[] = [
+  { k: "ordem", l: "Ordem Paranormal" },
+  { k: "t20", l: "Tormenta20" },
+  { k: "outro", l: "Outros" },
+];
+
 function FichasPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: rows = [], isLoading } = useQuery({
+  const { session } = useSession();
+  const me = session?.user.id;
+
+  // Se supabase/compartilhamento.sql ainda não rodou, não existe is_public: cai para a lista simples.
+  const { data, isLoading } = useQuery({
     queryKey: ["characters"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const full = await supabase
         .from("characters")
-        .select("id, user_id, public_token, name, system, kind, data, updated_at")
+        .select("id, user_id, name, data, created_at, updated_at, is_public")
         .order("updated_at", { ascending: false });
-      if (error) throw error;
-      return data;
+      if (!full.error) return { rows: full.data as Row[], sharing: true };
+      const basic = await supabase.from("characters").select("id, user_id, name, data, created_at, updated_at").order("updated_at", { ascending: false });
+      if (basic.error) throw basic.error;
+      return { rows: basic.data.map((r) => ({ ...r, is_public: false })) as Row[], sharing: false };
     },
   });
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const sharing = data?.sharing ?? false;
 
   // Atualização em tempo real (fichas criadas pelo chat aparecem na hora)
   useEffect(() => {
@@ -50,119 +74,208 @@ function FichasPage() {
     };
   }, [queryClient]);
 
-  const { session } = useSession();
-  const [tab, setTab] = useState<"mine" | "public">("mine");
-  const mine = rows.filter((r) => r.user_id === session?.user.id);
-  const shared = rows.filter((r) => r.public_token);
-  const list = tab === "mine" ? mine : shared;
-  const groups = (["ordem", "t20"] as SystemId[])
-    .map((sys) => [sys, list.filter((r) => normalizeSheet(r.data).system === sys)] as const)
-    .filter(([, l]) => l.length > 0);
+  const [system, setSystem] = useState<SystemId>("ordem");
+  const [scope, setScope] = useState<"mine" | "public">("mine");
+  const [query, setQuery] = useState("");
+
+  const parsed = useMemo(() => rows.map((r) => ({ row: r, sheet: normalizeSheet(r.data) })), [rows]);
+  const inScope = parsed.filter(({ row }) => (scope === "mine" ? row.user_id === me : row.is_public));
+  const counts = Object.fromEntries(SYSTEMS.map((x) => [x.k, inScope.filter((p) => p.sheet.system === x.k).length])) as Record<SystemId, number>;
+  const list = inScope.filter(({ row, sheet }) => sheet.system === system && (!query || row.name.toLowerCase().includes(query.toLowerCase())));
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["characters"] });
 
   async function remove(id: string, name: string) {
     if (!confirm(`Excluir a ficha "${name}"? Esta ação não pode ser desfeita.`)) return;
-    queryClient.setQueryData(["characters"], (old: typeof rows | undefined) => old?.filter((r) => r.id !== id));
+    queryClient.setQueryData(["characters"], (old: typeof data) => (old ? { ...old, rows: old.rows.filter((r) => r.id !== id) } : old));
     const { error } = await supabase.from("characters").delete().eq("id", id);
     if (error) alert(`Falha ao excluir: ${error.message}`);
-    queryClient.invalidateQueries({ queryKey: ["characters"] });
+    void refresh();
   }
 
-  async function create(system: SystemId) {
-    const { data: u } = await supabase.auth.getUser();
-    if (!u.user) return;
-    const { sheet } = validateSheet(
-      normalizeSheet({ system, name: "Novo personagem", className: system === "ordem" ? "Combatente" : "Guerreiro" }),
-    );
-    const { data, error } = await supabase
+  async function togglePublic(r: Row) {
+    queryClient.setQueryData(["characters"], (old: typeof data) => (old ? { ...old, rows: old.rows.map((x) => (x.id === r.id ? { ...x, is_public: !r.is_public } : x)) } : old));
+    const { error } = await supabase.from("characters").update({ is_public: !r.is_public }).eq("id", r.id);
+    if (error) alert(`Não foi possível mudar: ${error.message}`);
+    void refresh();
+  }
+
+  async function duplicate(r: Row, sheet: Sheet) {
+    if (!me) return;
+    const name = r.user_id === me ? `${sheet.name} (cópia)` : sheet.name;
+    const { data: row, error } = await supabase
       .from("characters")
-      .insert({ user_id: u.user.id, name: sheet.name, system, kind: "character", data: sheet as never })
+      .insert({ user_id: me, name, system: sheet.system, kind: sheet.kind, data: { ...sheet, name } as never })
       .select("id")
       .single();
-    if (!error && data) navigate({ to: "/fichas/$id", params: { id: data.id } });
+    if (error) return alert(`Não foi possível duplicar: ${error.message}`);
+    await refresh();
+    navigate({ to: "/fichas/$id", params: { id: row.id } });
   }
+
+  async function create(sys: SystemId) {
+    if (!me) return;
+    const { sheet } = validateSheet(normalizeSheet({ system: sys, name: "Novo personagem", className: sys === "ordem" ? "Combatente" : "Guerreiro" }));
+    const { data: row, error } = await supabase
+      .from("characters")
+      .insert({ user_id: me, name: sheet.name, system: sys, kind: "character", data: sheet as never })
+      .select("id")
+      .single();
+    if (!error && row) navigate({ to: "/fichas/$id", params: { id: row.id } });
+  }
+
+  const visibleSystems = SYSTEMS.filter((x) => x.k !== "outro" || counts.outro > 0);
 
   return (
     <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-4xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-5 py-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl font-bold text-foreground text-glow-crimson">Fichas</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Peça uma ficha no chat ou crie uma em branco.</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary/80">Personagens</p>
+            <h1 className="mt-1 font-logo text-3xl font-black tracking-tight text-foreground md:text-4xl">Fichas</h1>
           </div>
           <div className="flex flex-wrap gap-2">
             <ImportSheetButton />
-            <button onClick={() => create("ordem")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-              <Plus className="size-4" /> Ordem Paranormal
-            </button>
-            <button onClick={() => create("t20")} className="flex items-center gap-1.5 rounded-lg border border-primary px-3 py-2 text-sm font-semibold text-primary hover:bg-accent">
-              <Plus className="size-4" /> Tormenta20
-            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_-10px_var(--crimson-glow)] transition-all hover:brightness-110">
+                <Plus className="size-4" /> Nova ficha <ChevronDown className="size-3.5 opacity-80" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onClick={() => create("ordem")}>Ordem Paranormal</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => create("t20")}>Tormenta20</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
-        <div className="mt-8 flex gap-2 border-b border-border">
-          {(["mine", "public"] as const).map((t) => (
+        {/* Sistema */}
+        <div className="mt-8 flex flex-wrap gap-2">
+          {visibleSystems.map((x) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              key={x.k}
+              onClick={() => setSystem(x.k)}
+              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${
+                system === x.k ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"
+              }`}
             >
-              {t === "mine" ? `Minhas fichas (${mine.length})` : `Fichas públicas (${shared.length})`}
+              {x.l} <span className="ml-1 text-xs text-muted-foreground">{counts[x.k]}</span>
             </button>
           ))}
         </div>
-        {isLoading && <p className="mt-4 text-sm text-muted-foreground">Carregando...</p>}
-        {!isLoading && list.length === 0 && (
-          <p className="mt-4 text-sm text-muted-foreground">
-            {tab === "mine" ? "Nenhuma ficha ainda." : "Nenhuma ficha pública ainda. Use \"Compartilhar\" numa ficha para ela aparecer aqui."}
-          </p>
+
+        {/* Escopo + busca */}
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <div className="flex rounded-lg border border-border bg-black/20 p-0.5 text-sm">
+            {(["mine", "public"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setScope(t)}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${scope === t ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {t === "mine" ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
+                {t === "mine" ? "Minhas fichas" : "Públicas"}
+              </button>
+            ))}
+          </div>
+          <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-border bg-black/20 px-3 focus-within:border-primary/40">
+            <Search className="size-4 text-muted-foreground" />
+            <input className="w-full bg-transparent py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none" placeholder="Buscar ficha" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          <span className="text-sm font-semibold text-foreground">
+            {scope === "mine" ? "Fichas" : "Públicas"}: <span className="text-primary">{list.length}</span>
+          </span>
+        </div>
+
+        {isLoading && (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-32 animate-pulse rounded-2xl border border-border bg-card/40" />
+            ))}
+          </div>
         )}
-        {groups.map(([sys, items]) => (
-        <section key={sys} className="mt-6">
-        <h2 className="mb-2 font-display text-lg font-semibold text-primary">{SYSTEM_LABEL[sys]}</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {items.map((r) => {
-            const s = normalizeSheet(r.data);
-            const own = r.user_id === session?.user.id;
-            if (!own) {
-              return (
-                <a key={r.id} href={`/ficha/${r.public_token}`} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-primary">
-                  <Globe className="size-6 shrink-0 text-primary" />
-                  <div className="min-w-0">
-                    <div className="truncate font-display font-semibold text-foreground">{r.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {KIND_LABEL[s.kind]} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}{s.className ? ` · ${s.className}` : ""}
-                    </div>
-                  </div>
-                </a>
-              );
-            }
+        {!isLoading && list.length === 0 && (
+          <div className="mt-6 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+            <p className="text-sm text-muted-foreground">
+              {scope === "mine"
+                ? query
+                  ? "Nenhuma ficha com esse nome."
+                  : "Nenhuma ficha deste sistema ainda. Importe uma ou crie em branco."
+                : sharing
+                  ? "Nenhuma ficha pública deste sistema ainda. Use ⚙ → Tornar pública em uma ficha sua."
+                  : "Para ter fichas públicas, rode supabase/compartilhamento.sql no Supabase."}
+            </p>
+          </div>
+        )}
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {list.map(({ row: r, sheet: s }, i) => {
+            const own = r.user_id === me;
+            const subtitle =
+              s.system === "ordem"
+                ? [s.className, `NEX ${s.level}%`].filter(Boolean).join(" · ")
+                : s.system === "t20"
+                  ? [[s.race, s.className].filter(Boolean).join(" "), `Nível ${s.level}`].filter(Boolean).join(" · ")
+                  : `${KIND_LABEL[s.kind]} · Nível ${s.level}`;
             return (
-              <div key={r.id} className="group flex items-center gap-2 rounded-xl border border-border bg-card/70 pr-2 hover-crimson">
-              <Link to="/fichas/$id" params={{ id: r.id }} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
-                <ScrollText className="size-6 shrink-0 text-primary" />
-                <div className="min-w-0">
-                  <div className="truncate font-display font-semibold text-foreground">{r.name}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {KIND_LABEL[s.kind]} · {SYSTEM_LABEL[s.system]} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}
-                    {s.className ? ` · ${s.className}` : ""}
+              <div
+                key={r.id}
+                style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}
+                className="group relative flex animate-rise overflow-hidden rounded-2xl border border-border bg-card/70 hover-crimson"
+              >
+                <Link to="/fichas/$id" params={{ id: r.id }} className="block shrink-0">
+                  <CharacterAvatar name={s.name} image={s.image} className="h-full min-h-32 w-28 rounded-none border-0 border-r border-white/[0.06]" />
+                </Link>
+                <div className="flex min-w-0 flex-1 flex-col p-4">
+                  <div className="flex items-start gap-2">
+                    <Link to="/fichas/$id" params={{ id: r.id }} className="min-w-0 flex-1">
+                      <h3 className="truncate text-lg font-semibold leading-tight text-foreground">{s.name}</h3>
+                      <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">{subtitle}</p>
+                    </Link>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground" aria-label={`Opções de ${s.name}`}>
+                        <Settings className="size-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48">
+                        {own && sharing && (
+                          <DropdownMenuItem onClick={() => togglePublic(r)}>
+                            {r.is_public ? <Lock /> : <Globe />} {r.is_public ? "Tornar privada" : "Tornar pública"}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={() => duplicate(r, s)}>
+                          <Copy /> {own ? "Duplicar" : "Copiar para minhas fichas"}
+                        </DropdownMenuItem>
+                        {own && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-destructive focus:text-destructive [&_svg]:!text-destructive" onClick={() => remove(r.id, r.name)}>
+                              <Trash2 /> Excluir
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                  <p className="mt-2 text-[11px] text-muted-foreground/80">Registrada em {new Date(r.created_at).toLocaleDateString("pt-BR")}</p>
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+                    {r.is_public ? (
+                      <span className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                        <Globe className="size-3 text-primary" /> Pública
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                        <Lock className="size-3" /> Privada
+                      </span>
+                    )}
+                    <Link to="/fichas/$id" params={{ id: r.id }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all hover:brightness-110">
+                      Acessar ficha
+                    </Link>
                   </div>
                 </div>
-              </Link>
-              <button
-                onClick={() => remove(r.id, r.name)}
-                className="shrink-0 rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
-                aria-label={`Excluir ${r.name}`}
-                title="Excluir ficha"
-              >
-                <Trash2 className="size-4" />
-              </button>
               </div>
             );
           })}
         </div>
-        </section>
-        ))}
+
         <p className="mt-16 border-t border-border pt-5 text-center text-xs leading-relaxed text-muted-foreground/80">
           Hoje as fichas completas são de Ordem Paranormal e Tormenta20. Quer outro sistema disponível? Entre em contato com o dono do site pelo{" "}
           <a href="/#feedback" className="text-primary hover:underline">

@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-ro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, ArrowLeft, Check, Copy, FileDown, Plus, Save, Share2, Trash2, Wand2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Copy, FileDown, Globe, Plus, Save, Share2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { SheetView } from "@/components/SheetView";
@@ -24,11 +24,12 @@ export const Route = createFileRoute("/_app/fichas/$id")({
     ],
   }),
   loader: async ({ params }) => {
-    const { data } = await supabase.from("characters").select("id, data, public_token").eq("id", params.id).maybeSingle();
+    const { data } = await supabase.from("characters").select("id, user_id, data, public_token").eq("id", params.id).maybeSingle();
     if (!data) throw notFound();
-    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token };
+    const { data: auth } = await supabase.auth.getSession();
+    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token, readOnly: data.user_id !== auth.session?.user.id };
   },
-  component: SheetPage,
+  component: SheetRoute,
 });
 
 const input = "min-w-0 w-full rounded-md border border-border bg-input/40 px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none";
@@ -95,6 +96,12 @@ function IssuesPanel({ issues }: { issues: { level: string; message: string }[] 
 
 type ListKey = "skills" | "abilities" | "rituals" | "attacks" | "inventory";
 
+/** Recria a página a cada ficha (o estado local é inicializado a partir do loader). */
+function SheetRoute() {
+  const { id } = Route.useLoaderData();
+  return <SheetPage key={id} />;
+}
+
 function SheetPage() {
   const loaded = Route.useLoaderData();
   const navigate = useNavigate();
@@ -114,8 +121,10 @@ function SheetPage() {
   const isOrdem = s.system === "ordem";
 
   const dirty = useRef(false);
+  const readOnly = loaded.readOnly;
   const set = (patch: Partial<Sheet>) => {
-    dirty.current = true;
+    // Ficha pública de outra pessoa: dá para mexer (rolar, testar), mas nada é salvo.
+    if (!readOnly) dirty.current = true;
     setSaved(false);
     setS((prev) => ({ ...prev, ...patch }));
   };
@@ -146,6 +155,19 @@ function SheetPage() {
     const t = setTimeout(() => void saveRef.current(), 900);
     return () => clearTimeout(t);
   }, [s]);
+
+  async function copyToMine() {
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) return;
+    const { data: row, error } = await supabase
+      .from("characters")
+      .insert({ user_id: u.user.id, name: s.name, system: s.system, kind: s.kind, data: loaded.sheet as never })
+      .select("id")
+      .single();
+    if (error) return alert(`Não foi possível copiar: ${error.message}`);
+    qc.invalidateQueries({ queryKey: ["characters"] });
+    navigate({ to: "/fichas/$id", params: { id: row.id } });
+  }
 
   async function remove() {
     if (!confirm("Excluir esta ficha?")) return;
@@ -222,6 +244,16 @@ function SheetPage() {
           <ArrowLeft className="size-5" />
         </Link>
         <span className="truncate font-display font-semibold text-foreground">{s.name}</span>
+        {readOnly ? (
+        <div className="ml-auto flex gap-2">
+          <span className="hidden items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs text-foreground sm:flex">
+            <Globe className="size-3.5 text-primary" /> Ficha pública de outro jogador · alterações não são salvas
+          </span>
+          <button onClick={copyToMine} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:brightness-110">
+            <Copy className="size-4" /> Copiar para minhas fichas
+          </button>
+        </div>
+        ) : (
         <div className="ml-auto flex gap-2">
           <button
             onClick={() => setShareOpen(true)}
@@ -256,12 +288,13 @@ function SheetPage() {
             <Trash2 className="size-4" />
           </button>
         </div>
+        )}
       </div>
 
       {isOrdem || s.system === "t20" ? (
         <div className={`mx-auto w-full space-y-4 px-4 py-6 ${isOrdem ? "max-w-[1500px]" : "max-w-[1280px]"}`}>
           {issues.length > 0 && <IssuesPanel issues={issues} />}
-          {isOrdem ? <OrdemSheet s={s} set={set} /> : <T20Sheet s={s} set={set} />}
+          {isOrdem ? <OrdemSheet s={s} set={set} readOnly={readOnly} /> : <T20Sheet s={s} set={set} readOnly={readOnly} />}
         </div>
       ) : (
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6">
