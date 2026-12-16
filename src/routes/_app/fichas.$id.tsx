@@ -1,11 +1,12 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, ArrowLeft, Check, Copy, FileDown, Plus, Save, Share2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { SheetView } from "@/components/SheetView";
+import { OrdemSheet } from "@/components/sheet/OrdemSheet";
 import { toggleSheetShare } from "@/lib/share.functions";
 import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
@@ -70,6 +71,27 @@ function Pool({ label, pool, expected, onChange }: { label: string; pool: { curr
   );
 }
 
+function IssuesPanel({ issues }: { issues: { level: string; message: string }[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-2.5">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 text-left text-sm text-amber-200/90">
+        <AlertTriangle className="size-4" /> {issues.length} observaç{issues.length === 1 ? "ão" : "ões"} pelas regras
+        <span className="ml-auto text-xs text-muted-foreground">{open ? "ocultar" : "ver"}</span>
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1 text-sm text-foreground/85">
+          {issues.map((i, k) => (
+            <li key={k}>
+              <span className="font-semibold uppercase text-amber-300/90">{i.level}:</span> {i.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 type ListKey = "skills" | "abilities" | "rituals" | "attacks" | "inventory";
 
 function SheetPage() {
@@ -90,7 +112,9 @@ function SheetPage() {
   const d = useMemo(() => derivedStats(s), [s]);
   const isOrdem = s.system === "ordem";
 
+  const dirty = useRef(false);
   const set = (patch: Partial<Sheet>) => {
+    dirty.current = true;
     setSaved(false);
     setS((prev) => ({ ...prev, ...patch }));
   };
@@ -101,6 +125,7 @@ function SheetPage() {
   const addItem = <K extends ListKey>(key: K) => setList(key, [...(s[key] as unknown[]), { name: "" }] as Sheet[K]);
 
   async function save() {
+    dirty.current = false;
     setSaving(true);
     const { error } = await supabase
       .from("characters")
@@ -112,6 +137,15 @@ function SheetPage() {
       qc.invalidateQueries({ queryKey: ["characters"] });
     }
   }
+  // Salvamento automático: 0,9 s depois da última alteração.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!dirty.current) return;
+    const t = setTimeout(() => void saveRef.current(), 900);
+    return () => clearTimeout(t);
+  }, [s]);
+
   async function remove() {
     if (!confirm("Excluir esta ficha?")) return;
     await supabase.from("characters").delete().eq("id", loaded.id);
@@ -209,7 +243,12 @@ function SheetPage() {
           >
             <Wand2 className="size-4 text-primary" /> Aplicar regras
           </button>
-          <button onClick={save} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+          <button
+            onClick={save}
+            disabled={saving}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors disabled:opacity-60 ${saved ? "border border-border text-muted-foreground" : "bg-primary text-primary-foreground hover:brightness-110"}`}
+            title="As alterações são salvas automaticamente"
+          >
             {saved ? <Check className="size-4" /> : <Save className="size-4" />} {saved ? "Salvo" : saving ? "Salvando..." : "Salvar"}
           </button>
           <button onClick={remove} className="p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir ficha">
@@ -218,9 +257,15 @@ function SheetPage() {
         </div>
       </div>
 
+      {isOrdem ? (
+        <div className="mx-auto w-full max-w-[1500px] space-y-4 px-4 py-6">
+          {issues.length > 0 && <IssuesPanel issues={issues} />}
+          <OrdemSheet s={s} set={set} />
+        </div>
+      ) : (
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6">
-        <div className="rounded-xl border border-primary/40 bg-card p-5">
-          <input className="w-full bg-transparent font-display text-3xl font-bold text-foreground text-glow-crimson focus:outline-none" value={s.name} onChange={(e) => set({ name: e.target.value })} />
+        <div className="rounded-xl border border-border bg-card p-5">
+          <input className="w-full bg-transparent font-display text-3xl font-bold text-foreground focus:outline-none" value={s.name} onChange={(e) => set({ name: e.target.value })} />
           <div className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {KIND_LABEL[s.kind]} · {SYSTEM_LABEL[s.system]}
           </div>
@@ -353,6 +398,7 @@ function SheetPage() {
           </div>
         </Section>
       </div>
+      )}
 
       {shareOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={() => setShareOpen(false)}>
