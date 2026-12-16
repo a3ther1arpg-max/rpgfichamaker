@@ -45,6 +45,9 @@ function groupBySystem<T extends { system: string | null }>(list: T[]) {
 }
 
 const MAX_SIZE = 1024 * 1024 * 1024; // 1GB
+// Limite por arquivo do Storage no plano grátis do Supabase. Acima disso, só o texto
+// (lido no navegador) é salvo para a IA; o PDF original não fica disponível para baixar.
+const STORAGE_MAX_SIZE = 50 * 1024 * 1024;
 
 function formatSize(bytes: number) {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
@@ -155,6 +158,15 @@ function BibliotecaPage() {
         .select("id")
         .single();
       if (insertError) throw insertError;
+
+      if (file.size > STORAGE_MAX_SIZE) {
+        // Grande demais para guardar: a IA ainda lê o texto, mas o arquivo não é enviado.
+        void ingestPdf(doc.id, file);
+        setUploadError(
+          `"${file.name}" tem ${formatSize(file.size)}, acima de 50 MB: o texto foi salvo para a IA consultar, mas o PDF original não fica disponível para abrir ou baixar. Para guardá-lo, comprima o PDF para menos de 50 MB e envie de novo.`,
+        );
+        return;
+      }
 
       // Envio do arquivo e leitura do texto acontecem ao mesmo tempo
       const upload = supabase.storage

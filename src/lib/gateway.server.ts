@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 
 const LOVABLE_AIG_RUN_ID_HEADER = "X-Lovable-AIG-Run-ID";
 const GATEWAY_BASE_URL = "https://ai.gateway.lovable.dev/v1";
@@ -23,10 +24,22 @@ function createRunIdFetch(initialRunId?: string) {
   };
 }
 
-/** Cria o provider do Lovable AI Gateway (Chat Completions). Uma instância por request. */
+const NO_AI_KEY_MESSAGE =
+  "IA não configurada: defina GEMINI_API_KEY nas variáveis de ambiente do servidor (chave grátis em aistudio.google.com).";
+
+/**
+ * Provider de chat. Usa o Lovable AI Gateway se LOVABLE_API_KEY existir; senão, o Gemini direto
+ * com GEMINI_API_KEY (IDs "google/<modelo>" viram "<modelo>"). Uma instância por request.
+ */
 export function createGatewayProvider(initialRunId?: string) {
   const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("LOVABLE_API_KEY não configurada no servidor.");
+  if (!apiKey) {
+    const geminiKey = process.env["GEMINI_API_KEY"];
+    if (!geminiKey) throw new Error(NO_AI_KEY_MESSAGE);
+    const google = createGoogleGenerativeAI({ apiKey: geminiKey });
+    const provider = (modelId: string) => google(modelId.replace(/^google\//, ""));
+    return Object.assign(provider, { getRunId: () => undefined as string | undefined });
+  }
   const runIdFetch = createRunIdFetch(initialRunId);
   const provider = createOpenAICompatible({
     name: "lovable",
@@ -69,7 +82,7 @@ async function embedViaGemini(texts: string[], key: string): Promise<number[][]>
 
 async function embedViaGateway(texts: string[]): Promise<number[][]> {
   const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("LOVABLE_API_KEY não configurada no servidor.");
+  if (!apiKey) throw new Error(NO_AI_KEY_MESSAGE);
   const response = await fetch(`${GATEWAY_BASE_URL}/embeddings`, {
     method: "POST",
     headers: {
@@ -95,6 +108,8 @@ async function embedViaGateway(texts: string[]): Promise<number[][]> {
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   const geminiKey = process.env["GEMINI_API_KEY"];
   if (geminiKey) {
+    // Sem gateway do Lovable não há reserva: o erro do Gemini (ex.: RateLimitError) sobe direto.
+    if (!process.env["LOVABLE_API_KEY"]) return embedViaGemini(texts, geminiKey);
     try {
       return await embedViaGemini(texts, geminiKey);
     } catch (err) {
