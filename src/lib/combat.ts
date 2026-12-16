@@ -165,3 +165,78 @@ export function rollExpression(expression: string) {
   }
   return { expression, total, detail: detail.join(" ") };
 }
+
+// ---------------- Testes e ataques pelas regras do sistema ----------------
+
+const d = (sides: number) => 1 + Math.floor(Math.random() * sides);
+
+export type TestRoll = { dice: number[]; kept: number; bonus: number; total: number; rule: string };
+
+/**
+ * Teste. Ordem Paranormal: rola tantos d20 quanto o atributo e fica com o MAIOR; atributo 0 (ou menor)
+ * rola 2d20 e fica com o MENOR. Tormenta20/outros: 1d20 + bônus (o bônus já inclui o atributo).
+ */
+export function rollTest(system: string, attribute: number, bonus: number): TestRoll {
+  if (system === "ordem") {
+    const n = attribute > 0 ? Math.min(attribute, 10) : 2;
+    const dice = Array.from({ length: n }, () => d(20));
+    const kept = attribute > 0 ? Math.max(...dice) : Math.min(...dice);
+    return { dice, kept, bonus, total: kept + bonus, rule: attribute > 0 ? `${n}d20 (maior)` : "2d20 (menor, atributo 0)" };
+  }
+  const kept = d(20);
+  return { dice: [kept], kept, bonus, total: kept + bonus, rule: "1d20" };
+}
+
+export type DamageRoll = { expression: string; dice: number[]; diceTotal: number; flat: number; multiplier: number; total: number; error?: string };
+
+/** Dano: soma dos dados × multiplicador (crítico) + bônus fixos. Ex.: "2d12+3" com ×4 → (2d12)×4 + 3. */
+export function rollDamage(expression: string, multiplier = 1): DamageRoll {
+  const expr = expression.replace(/\s+/g, "").toLowerCase();
+  const terms = expr.match(/[+-]?[^+-]+/g) ?? [];
+  const dice: number[] = [];
+  let diceTotal = 0;
+  let flat = 0;
+  for (const t of terms) {
+    const sign = t.startsWith("-") ? -1 : 1;
+    const body = t.replace(/^[+-]/, "");
+    const m = /^(\d{0,2})d(\d{1,3})$/.exec(body);
+    if (m) {
+      const rolls = Array.from({ length: Math.min(40, Number(m[1] || 1)) }, () => d(Number(m[2])));
+      dice.push(...rolls);
+      diceTotal += sign * rolls.reduce((a, b) => a + b, 0);
+    } else if (/^\d+$/.test(body)) flat += sign * Number(body);
+    else return { expression, dice, diceTotal: 0, flat: 0, multiplier, total: 0, error: `Termo inválido: ${t}` };
+  }
+  return { expression, dice, diceTotal, flat, multiplier, total: Math.max(0, diceTotal * multiplier + flat) };
+}
+
+export type AttackRoll = {
+  test: TestRoll;
+  hit: boolean | null;
+  critical: boolean;
+  critRange: number;
+  critMultiplier: number;
+  damage: DamageRoll | null;
+};
+
+/**
+ * Ataque: teste do sistema contra a Defesa; crítico quando o dado escolhido fica na margem de ameaça
+ * (ex.: 17 → 17, 18, 19 ou 20) e o ataque acerta. No crítico os DADOS de dano são multiplicados.
+ */
+export function rollAttack(o: {
+  system: string;
+  attribute: number;
+  bonus: number;
+  defense?: number | undefined;
+  critRange?: number | undefined;
+  critMultiplier?: number | undefined;
+  damage?: string | undefined;
+}): AttackRoll {
+  const test = rollTest(o.system, o.attribute, o.bonus);
+  const critRange = Math.max(2, Math.min(20, o.critRange ?? 20));
+  const critMultiplier = Math.max(2, o.critMultiplier ?? 2);
+  const hit = o.defense === undefined ? null : test.total >= o.defense;
+  const critical = test.kept >= critRange && hit !== false;
+  const damage = o.damage && hit !== false ? rollDamage(o.damage, critical ? critMultiplier : 1) : null;
+  return { test, hit, critical, critRange, critMultiplier, damage };
+}

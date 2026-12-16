@@ -73,6 +73,8 @@ const TOOL_LABEL: Record<string, string> = {
   add_combatant: "Adicionando combatente",
   set_initiative: "Definindo iniciativa",
   update_combatant: "Atualizando ficha",
+  roll_test: "Rolando teste",
+  roll_attack: "Rolando ataque",
   next_turn: "Próximo turno",
   remove_combatant: "Removendo combatente",
   end_combat: "Encerrando combate",
@@ -81,6 +83,57 @@ const TOOL_LABEL: Record<string, string> = {
 function ToolPart({ part }: { part: Record<string, unknown> }) {
   const name = String(part["type"]).replace("tool-", "");
   const done = part["state"] === "output-available";
+  if (name === "roll_test" && done) {
+    const o = part["output"] as { label?: string; rule?: string; dice?: number[]; kept?: number; bonus?: number; total?: number; dc?: number; success?: boolean };
+    return (
+      <div className="my-1 mr-2 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-foreground animate-rise">
+        <Dices className="size-3.5 text-primary" />
+        <span className="text-muted-foreground">{o.label}</span>
+        <span className="text-muted-foreground">
+          {o.rule} [{o.dice?.join(", ")}] → {o.kept}
+          {o.bonus ? ` ${o.bonus >= 0 ? "+" : "−"} ${Math.abs(o.bonus)}` : ""} =
+        </span>
+        <b className="text-sm text-foreground">{o.total}</b>
+        {o.dc !== undefined && <span className={o.success ? "text-emerald-300" : "text-primary"}>{o.success ? `passou (DT ${o.dc})` : `falhou (DT ${o.dc})`}</span>}
+      </div>
+    );
+  }
+  if (name === "roll_attack" && done) {
+    const o = part["output"] as {
+      label?: string;
+      test?: { rule: string; dice: number[]; kept: number; bonus: number; total: number };
+      defense?: number | null;
+      hit?: boolean | null;
+      critical?: boolean;
+      crit?: string;
+      damage?: { dice: number[]; multiplier: number; flat: number; total: number; error?: string } | null;
+      applied?: number | null;
+    };
+    return (
+      <div className={`my-1.5 rounded-xl border px-3 py-2 text-xs text-foreground animate-rise ${o.critical ? "border-primary/60 bg-primary/10" : "border-white/10 bg-black/30"}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Swords className="size-3.5 text-primary" />
+          <span className="font-medium">{o.label}</span>
+          {o.hit === true && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">ACERTOU</span>}
+          {o.hit === false && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">ERROU</span>}
+          {o.critical && <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-primary-foreground">CRÍTICO</span>}
+        </div>
+        {o.test && (
+          <div className="mt-1 text-muted-foreground">
+            Ataque: {o.test.rule} [{o.test.dice.join(", ")}] → {o.test.kept} {o.test.bonus >= 0 ? "+" : "−"} {Math.abs(o.test.bonus)} = <b className="text-foreground">{o.test.total}</b>
+            {o.defense != null ? ` vs Defesa ${o.defense}` : ""} · crítico {o.crit}
+          </div>
+        )}
+        {o.damage && !o.damage.error && (
+          <div className="mt-0.5 text-muted-foreground">
+            Dano: [{o.damage.dice.join(", ")}]{o.damage.multiplier > 1 ? ` ×${o.damage.multiplier}` : ""}
+            {o.damage.flat ? ` ${o.damage.flat >= 0 ? "+" : "−"} ${Math.abs(o.damage.flat)}` : ""} = <b className="text-sm text-primary">{o.damage.total}</b>
+            {o.applied != null && o.applied !== o.damage.total ? ` (aplicado ${o.applied} após resistência)` : ""}
+          </div>
+        )}
+      </div>
+    );
+  }
   if (name === "roll_dice" && done) {
     const o = part["output"] as { label?: string; expression?: string; total?: number; detail?: string; error?: string };
     return (
@@ -137,6 +190,44 @@ function CombatPage() {
   );
   const { messages, sendMessage, status, stop, error, setMessages } = useChat({ id: `combat-${id}`, transport, messages: initial });
   const busy = status === "submitted" || status === "streaming";
+
+  // Estado sempre em dia: além do tempo real, recarrega do banco a cada ferramenta concluída,
+  // ao fim de cada resposta e a cada 10 s (o aviso em tempo real às vezes não chega).
+  const refreshState = useMemo(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    return () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const { data } = await supabase.from("combats").select("state").eq("id", id).maybeSingle();
+        if (data) setState(normalizeState(data.state));
+      }, 400);
+    };
+  }, [id]);
+  const doneTools = messages.reduce(
+    (n, m) => n + m.parts.filter((p) => p.type.startsWith("tool-") && (p as { state?: string }).state === "output-available").length,
+    0,
+  );
+  useEffect(() => {
+    refreshState();
+  }, [doneTools, status, refreshState]);
+  useEffect(() => {
+    const t = setInterval(refreshState, 10_000);
+    return () => clearInterval(t);
+  }, [refreshState]);
+
+  // Vigia: resposta sem novidade por 2 min → interrompe e avisa (nada de "carregando" infinito).
+  const [stalled, setStalled] = useState(false);
+  const lastPart = messages[messages.length - 1];
+  const progressKey = `${messages.length}:${lastPart?.parts.length ?? 0}:${JSON.stringify(lastPart?.parts[lastPart.parts.length - 1] ?? "").length}`;
+  useEffect(() => {
+    if (!busy) return;
+    setStalled(false);
+    const t = setTimeout(() => {
+      stop();
+      setStalled(true);
+    }, 120_000);
+    return () => clearTimeout(t);
+  }, [busy, progressKey, stop]);
   const bottom = useRef<HTMLDivElement>(null);
   const scrollBox = useRef<HTMLDivElement>(null);
 
@@ -433,6 +524,11 @@ function CombatPage() {
                 <span />
               </span>
               O mestre está narrando...
+            </div>
+          )}
+          {stalled && !busy && (
+            <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-sm text-amber-100">
+              A resposta travou e foi interrompida. O que já foi aplicado está salvo no painel — envie a ação de novo para continuar.
             </div>
           )}
           {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message ? error.message.slice(0, 600) : "Falha na narração. Envie de novo."}</div>}

@@ -22,14 +22,17 @@ PAPÉIS
 
 REGRAS DO MOTOR (obrigatório)
 - O painel do combate é a verdade. Use as ferramentas para TODA mudança: dano/cura/PE/SAN/PM/condições → update_combatant; novos inimigos → add_combatant; iniciativa → set_initiative; fim do turno de alguém → next_turn; fim → end_combat.
-- TODA rolagem passa por roll_dice (nunca invente resultados). Mostre os números: "Ataque: 1d20+5 = **17** vs Defesa 14 → acerta".
+- NUNCA invente resultados de dados. Testes (iniciativa, perícias, resistências) → roll_test. Ataques → roll_attack (já faz acerto, crítico e dano, e aplica o dano no alvo quando você passa target_id). roll_dice só para rolagens livres (ex.: dano de um efeito sem ataque).
+- Mostre os números como saíram das ferramentas, ex.: "Luta: 5d20 → [3, 17, 9, 12, 6] = **17** + 10 = **27** vs Defesa 18 → acerta, CRÍTICO (17+) → 2d12 [8, 11] = 19 ×4 = **76**".
+- Use a margem e o multiplicador de crítico da arma (ex.: Machado 19/x3; se a ficha disser "crítico 17, x4", use crit_range 17 e crit_multiplier 4).
 - Início (status "setup"): 1) descubra a ficha da ameaça: se houver link, use read_url; se não funcionar ou não houver, use search_documents e depois search_web; 2) adicione a ameaça (e capangas, se fizer sentido) com add_combatant usando as estatísticas oficiais (PV, Defesa, ataques, resistências, notas com habilidades); 3) role a iniciativa de TODOS com roll_dice e chame set_initiative; 4) descreva a cena e anuncie de quem é o turno.
+- CADA RESPOSTA É UMA MENSAGEM NOVA: não repita, não resuma e não reescreva a narração das mensagens anteriores. Comece direto pelo resultado da ação atual.
 - Fluxo de turno: quando for turno de um jogador, espere a ação do usuário, resolva-a (testes, dano), chame next_turn. Depois resolva AUTOMATICAMENTE, em sequência, os turnos de todos os NPCs/inimigos até chegar em um jogador de novo (chamando next_turn após cada um). Termine a mensagem dizendo de quem é a vez e o que ele percebe.
 - Combatentes com 0 PV: jogadores ficam "Morrendo" (Ordem) / "Sangrando" (T20); inimigos morrem/caem. Pule turnos de quem estiver fora de combate.
 - Encerre com end_combat quando todos os inimigos caírem, fugirem ou os jogadores forem derrotados, e faça um resumo.
 
-${system === "ordem" ? `REGRAS DE ORDEM PARANORMAL: iniciativa = teste de Agilidade (rola AGI d20, fica com o maior; se AGI 0, rola 2d20 e fica com o menor) + bônus de Iniciativa. Ataque corpo a corpo = Luta (FOR), à distância = Pontaria (AGI) vs Defesa. Teste: rola dados = atributo, pega o maior + bônus da perícia (Treinado +5, Veterano +10, Expert +15). Crítico multiplica dados de dano. Ações por turno: padrão + movimento (ou duas de movimento). Esquiva/Bloqueio como reação. Dano mental reduz SAN; SAN 0 = enlouquecendo. Criaturas paranormais: respeite resistências e vulnerabilidades elementais (Sangue, Morte, Conhecimento, Energia, Medo).` : ""}
-${system === "t20" ? `REGRAS DE TORMENTA20: iniciativa = 1d20 + Iniciativa (DES). Ataque 1d20 + bônus vs Defesa; 20 natural = crítico. Ação padrão + movimento. 0 PV = sangrando (teste de CON).` : ""}
+${system === "ordem" ? `REGRAS DE ORDEM PARANORMAL: todo teste rola tantos d20 quanto o valor do atributo e fica com o MAIOR, somando o bônus da perícia (Treinado +5, Veterano +10, Expert +15, + outros); atributo 0 rola 2d20 e fica com o MENOR (roll_test/roll_attack já fazem isso — passe o atributo e o bônus certos da ficha). Iniciativa = AGI + Iniciativa. Ataque corpo a corpo = Luta (FOR), à distância = Pontaria (AGI), contra a Defesa. Crítico: se o dado escolhido cair na margem de ameaça da arma (ex.: 17 ou mais) e o ataque acertar, os dados de dano são multiplicados pelo multiplicador da arma (ex.: 2d12 ×4). Ações por turno: padrão + movimento (ou duas de movimento). Esquiva/Bloqueio como reação. Dano mental reduz SAN; SAN 0 = enlouquecendo. Criaturas paranormais: respeite resistências e vulnerabilidades elementais (Sangue, Morte, Conhecimento, Energia, Medo).` : ""}
+${system === "t20" ? `REGRAS DE TORMENTA20: iniciativa = 1d20 + Iniciativa (DES). Ataque 1d20 + bônus vs Defesa; crítico na margem de ameaça da arma (padrão 20), multiplica os dados de dano. Ação padrão + movimento. 0 PV = sangrando (teste de CON).` : ""}
 
 Use ids exatos dos combatentes nas ferramentas.
 
@@ -148,18 +151,50 @@ export const Route = createFileRoute("/api/combat")({
           .eq("combat_id", combatId)
           .order("created_at", { ascending: false })
           .limit(40);
-        const historyMessages = (hist ?? []).reverse().map((h) => ({
+        // Narrações antigas vão encurtadas: menos texto para repetir e respostas mais rápidas.
+        const ordered = (hist ?? []).reverse();
+        const lastAssistant = ordered.map((h) => h.role).lastIndexOf("assistant");
+        const historyMessages = ordered.map((h, i) => ({
           role: h.role as "user" | "assistant",
-          content: h.content,
+          content:
+            h.role === "assistant" && i !== lastAssistant && h.content.length > 700
+              ? `${h.content.slice(0, 350)} […] ${h.content.slice(-250)}`
+              : h.content,
         }));
 
         // Persistência serializada do estado (ferramentas podem rodar em paralelo)
         let saving: Promise<unknown> = Promise.resolve();
+        // PV/PE/SAN/PM dos personagens dos jogadores voltam para a ficha (só o valor atual).
+        const synced = new Map<string, string>();
+        const syncSheets = async (snap: typeof state) => {
+          for (const c of snap.combatants) {
+            if (c.side !== "player" || !c.sheetId) continue;
+            const key = JSON.stringify([c.pv.current, c.pe?.current, c.san?.current, c.pm?.current]);
+            if (synced.get(c.sheetId) === key) continue;
+            const first = !synced.has(c.sheetId);
+            synced.set(c.sheetId, key);
+            if (first) continue; // na primeira passada só registra; atualiza quando algo mudar
+            const { data: row } = await supabaseAdmin.from("characters").select("data").eq("id", c.sheetId).maybeSingle();
+            if (!row?.data || typeof row.data !== "object") continue;
+            const sheet = { ...(row.data as Record<string, unknown>) };
+            const put = (k: "pv" | "pe" | "san" | "pm", v?: { current: number }) => {
+              const old = sheet[k] as { current?: number; max?: number } | undefined;
+              if (v && old && typeof old === "object") sheet[k] = { ...old, current: v.current };
+            };
+            put("pv", c.pv);
+            put("pe", c.pe);
+            put("san", c.san);
+            put("pm", c.pm);
+            await supabaseAdmin.from("characters").update({ data: sheet as never, updated_at: new Date().toISOString() }).eq("id", c.sheetId);
+          }
+        };
+        void syncSheets(state);
         const persist = () => {
           const snapshot = JSON.parse(JSON.stringify(state));
-          saving = saving.then(() =>
-            supabaseAdmin.from("combats").update({ state: snapshot, updated_at: new Date().toISOString() }).eq("id", combatId),
-          );
+          saving = saving.then(async () => {
+            await supabaseAdmin.from("combats").update({ state: snapshot, updated_at: new Date().toISOString() }).eq("id", combatId);
+            await syncSheets(snapshot).catch(() => undefined);
+          });
           return saving;
         };
         const find = (id: string) =>
@@ -258,6 +293,70 @@ export const Route = createFileRoute("/api/combat")({
             description: "Rola dados. Aceita 2d6+1d4+3, 1d20-1, 3d20kh1 (fica com o maior), 2d20kl1 (menor). Use um 'label' descrevendo o teste.",
             inputSchema: z.object({ expression: z.string(), label: z.string().optional() }),
             execute: async ({ expression, label }) => ({ label, ...C.rollExpression(expression) }),
+          }),
+          roll_test: tool({
+            description:
+              "Teste de perícia/atributo PELAS REGRAS DO SISTEMA. Ordem Paranormal: rola N d20 (N = valor do atributo) e fica com o maior, + bônus da perícia; atributo 0 rola 2d20 e fica com o menor. Tormenta20: 1d20 + bônus total. Use para TODO teste (iniciativa, perícias, resistências).",
+            inputSchema: z.object({
+              label: z.string().describe("Ex.: Iniciativa de DPS BASE, Vontade contra medo"),
+              attribute: z.number().describe("Valor do atributo usado (Ordem). Em T20 pode ser 0."),
+              bonus: z.number().describe("Bônus da perícia/total (Treinado +5, Veterano +10, Expert +15 em Ordem, + outros)"),
+              dc: z.number().optional().describe("DT, se houver"),
+            }),
+            execute: async ({ label, attribute, bonus, dc }) => {
+              const t = C.rollTest(combat.system, attribute, bonus);
+              return { label, rule: t.rule, dice: t.dice, kept: t.kept, bonus, total: t.total, ...(dc !== undefined ? { dc, success: t.total >= dc } : {}) };
+            },
+          }),
+          roll_attack: tool({
+            description:
+              "Ataque completo PELAS REGRAS: teste (Ordem: N d20 = atributo, fica com o maior + bônus da perícia de ataque; T20: 1d20 + bônus) contra a Defesa do alvo, crítico quando o dado fica na margem de ameaça e o ataque acerta (os DADOS de dano são multiplicados pelo multiplicador), e dano. Se target_id for informado e acertar, o dano é APLICADO no alvo automaticamente (não chame update_combatant de novo para esse dano). Use para TODO ataque de jogadores e NPCs.",
+            inputSchema: z.object({
+              attacker: z.string().describe("Nome de quem ataca"),
+              weapon: z.string().describe("Arma/ataque"),
+              attribute: z.number().describe("Atributo do teste de ataque (Ordem: AGI p/ Pontaria, FOR p/ Luta)"),
+              bonus: z.number().describe("Bônus de ataque (perícia + modificadores)"),
+              damage: z.string().describe("Dano da arma, ex.: 2d12+3 (sem multiplicar)"),
+              crit_range: z.number().optional().describe("Margem de ameaça: 20 padrão; ex.: 17 para 17-20"),
+              crit_multiplier: z.number().optional().describe("Multiplicador de crítico: 2 padrão; ex.: 4 para x4"),
+              target_id: z.string().optional().describe("Id do alvo no combate (aplica o dano)"),
+              damage_reduction: z.number().optional().describe("Resistência/RD do alvo a esse tipo de dano"),
+            }),
+            execute: async (a) => {
+              const target = a.target_id ? find(a.target_id) : undefined;
+              const r = C.rollAttack({
+                system: combat.system,
+                attribute: a.attribute,
+                bonus: a.bonus,
+                defense: target?.defense,
+                critRange: a.crit_range,
+                critMultiplier: a.crit_multiplier,
+                damage: a.damage,
+              });
+              let applied: number | null = null;
+              if (target && r.hit && r.damage && !r.damage.error) {
+                applied = Math.max(0, r.damage.total - (a.damage_reduction ?? 0));
+                if (applied > 0) {
+                  clampPool(target.pv, -applied);
+                  C.logDeltas(state, target, { pv: -applied });
+                  if (target.pv.current <= 0) C.pushLog(state, { who: target.name, kind: "info", text: target.side === "enemy" ? "caiu" : "está fora de combate" });
+                  await persist();
+                }
+              }
+              return {
+                label: `${a.attacker} → ${a.weapon}${target ? ` em ${target.name}` : ""}`,
+                test: { rule: r.test.rule, dice: r.test.dice, kept: r.test.kept, bonus: a.bonus, total: r.test.total },
+                defense: target?.defense ?? null,
+                hit: r.hit,
+                critical: r.critical,
+                crit: `${r.critRange}/x${r.critMultiplier}`,
+                damage: r.damage
+                  ? { expression: a.damage, dice: r.damage.dice, multiplier: r.damage.multiplier, flat: r.damage.flat, total: r.damage.total, error: r.damage.error }
+                  : null,
+                applied,
+                target: target ? { id: target.id, name: target.name, pv: target.pv } : null,
+              };
+            },
           }),
           add_combatant: tool({
             description: "Adiciona um inimigo, ameaça ou aliado NPC ao combate com suas estatísticas.",
@@ -368,9 +467,10 @@ export const Route = createFileRoute("/api/combat")({
         };
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const makeStream = (model: any) =>
+        const makeStream = (model: any, abortSignal?: AbortSignal) =>
           streamText({
             model,
+            ...(abortSignal ? { abortSignal } : {}),
             system: buildPrompt(JSON.stringify({ ...state, log: (state.log ?? []).slice(-15) }), sheetsText, combat.system),
             messages: modelMessages,
             stopWhen: stepCountIs(60),
@@ -385,24 +485,53 @@ export const Route = createFileRoute("/api/combat")({
             const failures: string[] = [];
             let currentLabel = "";
             const run = async (model: Parameters<typeof makeStream>[0], canFallback: boolean) => {
-              const pending: { type: string }[] = [];
+// Vigia: se a IA ficar 90 s sem mandar nada, cancela (evita "carregando" infinito).
+              const ctrl = new AbortController();
+              let idle: ReturnType<typeof setTimeout> | undefined;
+              let timedOut = false;
+              const kick = () => {
+                clearTimeout(idle);
+                idle = setTimeout(() => {
+                  timedOut = true;
+                  ctrl.abort();
+                }, 90_000);
+              };
+              kick();
+                            const pending: { type: string }[] = [];
               let content = false;
-              for await (const chunk of makeStream(model).toUIMessageStream({ onError: describeAiError })) {
-                const c = chunk as { type: string; errorText?: string };
-                if (!content) {
-                  if (c.type === "error" && canFallback) {
-                    failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
-                    console.error(`${currentLabel} falhou (combate):`, c.errorText);
-                    return false;
+              try {
+                for await (const chunk of makeStream(model, ctrl.signal).toUIMessageStream({ onError: describeAiError })) {
+                  kick();
+                  const c = chunk as { type: string; errorText?: string };
+                  if (!content) {
+                    if (c.type === "error" && canFallback) {
+                      failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
+                      console.error(`${currentLabel} falhou (combate):`, c.errorText);
+                      return false;
+                    }
+                    if (c.type === "start" || c.type === "start-step") {
+                      pending.push(c);
+                      continue;
+                    }
+                    content = true;
+                    for (const p of pending) writer.write(p as never);
                   }
-                  if (c.type === "start" || c.type === "start-step") {
-                    pending.push(c);
-                    continue;
-                  }
-                  content = true;
-                  for (const p of pending) writer.write(p as never);
+                  writer.write(chunk);
                 }
-                writer.write(chunk);
+              } catch (e) {
+                if (!timedOut) {
+                  clearTimeout(idle);
+                  throw e;
+                }
+              }
+              clearTimeout(idle);
+              if (timedOut) {
+                if (!content) {
+                  failures.push(`${currentLabel}: sem resposta por 90 s`);
+                  return false;
+                }
+                writer.write({ type: "error", errorText: "A IA parou de responder no meio da resposta (90 s sem nada). O que já foi aplicado está salvo; envie de novo para continuar." } as never);
+                return true;
               }
               if (!content) for (const p of pending) writer.write(p as never);
               return true;

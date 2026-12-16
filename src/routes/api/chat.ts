@@ -275,24 +275,53 @@ export const Route = createFileRoute("/api/chat")({
             let currentLabel = "";
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const run = async (model: any, canFallback: boolean) => {
-              const pending: unknown[] = [];
+// Vigia: se a IA ficar 90 s sem mandar nada, cancela (evita "carregando" infinito).
+              const ctrl = new AbortController();
+              let idle: ReturnType<typeof setTimeout> | undefined;
+              let timedOut = false;
+              const kick = () => {
+                clearTimeout(idle);
+                idle = setTimeout(() => {
+                  timedOut = true;
+                  ctrl.abort();
+                }, 90_000);
+              };
+              kick();
+                            const pending: unknown[] = [];
               let content = false;
-              for await (const chunk of makeStream(model).toUIMessageStream({ onError: describeAiError })) {
-                const c = chunk as { type: string; errorText?: string };
-                if (!content) {
-                  if (c.type === "error" && canFallback) {
-                    failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
-                    console.error(`${currentLabel} falhou (chat):`, c.errorText);
-                    return false;
+              try {
+                for await (const chunk of makeStream(model, ctrl.signal).toUIMessageStream({ onError: describeAiError })) {
+                  kick();
+                  const c = chunk as { type: string; errorText?: string };
+                  if (!content) {
+                    if (c.type === "error" && canFallback) {
+                      failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
+                      console.error(`${currentLabel} falhou (chat):`, c.errorText);
+                      return false;
+                    }
+                    if (c.type === "start" || c.type === "start-step") {
+                      pending.push(c);
+                      continue;
+                    }
+                    content = true;
+                    for (const p of pending) writer.write(p as never);
                   }
-                  if (c.type === "start" || c.type === "start-step") {
-                    pending.push(c);
-                    continue;
-                  }
-                  content = true;
-                  for (const p of pending) writer.write(p as never);
+                  writer.write(chunk);
                 }
-                writer.write(chunk);
+              } catch (e) {
+                if (!timedOut) {
+                  clearTimeout(idle);
+                  throw e;
+                }
+              }
+              clearTimeout(idle);
+              if (timedOut) {
+                if (!content) {
+                  failures.push(`${currentLabel}: sem resposta por 90 s`);
+                  return false;
+                }
+                writer.write({ type: "error", errorText: "A IA parou de responder no meio da resposta (90 s sem nada). O que já foi aplicado está salvo; envie de novo para continuar." } as never);
+                return true;
               }
               if (!content) for (const p of pending) writer.write(p as never);
               return true;
