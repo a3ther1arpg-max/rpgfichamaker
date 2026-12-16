@@ -250,49 +250,133 @@ function BibliotecaPage() {
     queryClient.invalidateQueries({ queryKey: ["documents"] });
   }
 
-  return (
-    <div className="scrollbar-thin-dark flex-1 overflow-y-auto px-4 py-8">
-      <div className="mx-auto w-full max-w-3xl">
-        <h1 className="font-display text-2xl font-bold text-glow-crimson text-foreground">Biblioteca</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Envie livros de regras, suplementos e homebrews. A IA consulta estes documentos antes de responder.
-        </p>
+  const select =
+    "rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-foreground focus:border-primary/50 focus:outline-none [&>option]:bg-card";
 
-        <div className="mt-6 rounded-2xl border border-border bg-card p-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            >
+  const bookCard = (doc: (typeof documents)[number], mineDoc: boolean, i: number) => {
+    const job = jobs[doc.id];
+    const active = !!job || isIngesting(doc.id);
+    const progress = Math.round(job?.progress ?? doc.progress ?? 0);
+    const stalled = doc.status === "processing" && !active && !doc.extracted;
+    const isPublic = doc.visibility === "public";
+    const category = CATEGORIES.find((c) => c.value === doc.category)?.label;
+    return (
+      <div key={doc.id} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }} className="group flex animate-rise overflow-hidden rounded-2xl border border-border bg-card/70 hover-crimson">
+        {/* "Capa" do livro */}
+        <div className="relative flex w-20 shrink-0 flex-col items-center justify-center border-r border-white/[0.06] bg-gradient-to-br from-primary/25 via-[oklch(0.16_0.02_20)] to-black">
+          <span className="absolute inset-y-0 left-1.5 w-px bg-white/10" />
+          <BookOpen className="size-6 text-foreground/80" />
+          <span className="mt-2 px-1 text-center text-[9px] font-semibold uppercase leading-tight tracking-wider text-foreground/60">{doc.system ?? "Livro"}</span>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col p-4">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{doc.title}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {category}
+                {doc.page_count ? ` · ${doc.page_count} páginas` : ""}
+                {!mineDoc && doc.user_id === userId ? " · seu" : ""}
+              </p>
+            </div>
+            {doc.status === "ready" && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">Pronto</span>}
+            {doc.status === "processing" && (
+              <span className="flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" /> {progress}%
+              </span>
+            )}
+            {doc.status === "error" && (
+              <span className="flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">
+                <AlertCircle className="size-3" /> Erro
+              </span>
+            )}
+          </div>
+
+          {doc.status === "processing" && (
+            <div className="mt-3">
+              <div className="h-1 overflow-hidden rounded-full bg-white/5">
+                <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {job?.phase ?? (stalled ? "Leitura interrompida — clique em Retomar." : doc.extracted ? "Indexando em segundo plano — pode fechar a aba." : "Lendo em outra aba...")}
+              </p>
+            </div>
+          )}
+          {doc.error && <p className={`mt-2 text-[11px] ${doc.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>{doc.error}</p>}
+
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+            {mineDoc && doc.status !== "error" ? (
+              <button
+                onClick={() => toggleVisibility(doc.id, isPublic)}
+                title={isPublic ? "Público: todos os usuários e a IA de todos veem. Clique para tornar privado." : "Privado: só você e a sua IA veem. Clique para publicar."}
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${isPublic ? "border-primary/40 bg-primary/10 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+              >
+                {isPublic ? <Globe className="size-3 text-primary" /> : <Lock className="size-3" />}
+                {isPublic ? "Público" : "Privado"}
+              </button>
+            ) : (
+              isPublic && (
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Globe className="size-3" /> Público
+                </span>
+              )
+            )}
+            <span className="flex-1" />
+            {mineDoc && (doc.status === "error" || stalled) && (
+              <button onClick={() => reprocess(doc.id)} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-foreground hover:bg-white/5">
+                <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
+              </button>
+            )}
+            {mineDoc && !active && (
+              <button onClick={() => remove(doc.id)} className="rounded-md p-1.5 text-muted-foreground hover:bg-white/5 hover:text-destructive" aria-label="Excluir documento" title="Excluir">
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
+            <button onClick={() => open(doc.id)} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all hover:brightness-110">
+              <ExternalLink className="size-3.5" /> Abrir
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const shown = tab === "mine" ? mine : publicDocs;
+
+  return (
+    <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-5 py-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary/80">Livros e suplementos</p>
+            <h1 className="mt-1 font-logo text-3xl font-black tracking-tight text-foreground md:text-4xl">Biblioteca</h1>
+            <p className="mt-2 max-w-xl text-sm text-muted-foreground">Envie os PDFs dos seus livros. A IA consulta os seus livros e todos os livros públicos antes de responder.</p>
+          </div>
+        </div>
+
+        {/* Envio */}
+        <div className="mt-8 rounded-2xl border border-border bg-card/60 p-5">
+          <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+            <select value={category} onChange={(e) => setCategory(e.target.value)} className={select} aria-label="Categoria">
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
                 </option>
               ))}
             </select>
-            <select
-              value={system}
-              onChange={(e) => setSystem(e.target.value)}
-              className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {SYSTEMS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
+            <select value={system} onChange={(e) => setSystem(e.target.value)} className={select} aria-label="Sistema">
+              {SYSTEMS.map((x) => (
+                <option key={x} value={x}>
+                  {x}
                 </option>
               ))}
             </select>
+            <div className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-muted-foreground">
+              <Lock className="size-3.5" /> Entra como privado
+            </div>
           </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/pdf"
-            multiple
-            className="hidden"
-            onChange={(e) => pick(e.target.files)}
-          />
+          <input ref={fileRef} type="file" accept="application/pdf" multiple className="hidden" onChange={(e) => pick(e.target.files)} />
           {selected.length > 0 ? (
-            <div className="mt-3 space-y-2 rounded-lg border border-primary/50 bg-primary/5 px-4 py-3">
+            <div className="mt-3 space-y-2 rounded-xl border border-primary/30 bg-primary/[0.04] px-4 py-3">
               {selected.map((f, i) => (
                 <div key={i} className="flex items-center gap-3">
                   <FileText className="size-5 shrink-0 text-primary" />
@@ -303,7 +387,7 @@ function BibliotecaPage() {
                   <button
                     onClick={() => setSelected((prev) => prev.filter((_, j) => j !== i))}
                     disabled={uploading}
-                    className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-white/5 hover:text-foreground"
                     aria-label="Remover arquivo"
                   >
                     <X className="size-4" />
@@ -311,17 +395,13 @@ function BibliotecaPage() {
                 </div>
               ))}
               <div className="flex justify-end gap-2 pt-1">
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  disabled={uploading}
-                  className="rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-primary"
-                >
+                <button onClick={() => fileRef.current?.click()} disabled={uploading} className="rounded-lg border border-white/10 px-3 py-2 text-sm text-foreground hover:border-primary/50">
                   Adicionar mais
                 </button>
                 <button
                   onClick={send}
                   disabled={uploading}
-                  className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_-10px_var(--crimson-glow)] hover:brightness-110 disabled:opacity-50"
                 >
                   {uploading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                   Enviar {selected.length > 1 ? `${selected.length} arquivos` : ""}
@@ -337,153 +417,61 @@ function BibliotecaPage() {
                 e.preventDefault();
                 pick(e.dataTransfer.files);
               }}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-4 py-6 text-sm font-medium text-foreground transition-colors hover:bg-primary/10 disabled:opacity-50"
+              className="mt-3 flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 px-4 py-8 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/[0.03] disabled:opacity-50"
             >
-              {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4 text-primary" />}
-              {uploading ? "Enviando arquivo..." : "Escolher PDFs (vários de uma vez, máx. 1GB cada)"}
+              {uploading ? <Loader2 className="size-6 animate-spin text-primary" /> : <Upload className="size-6 text-primary" />}
+              <span className="font-medium text-foreground">{uploading ? "Enviando arquivo..." : "Arraste PDFs aqui ou clique para escolher"}</span>
+              <span className="text-xs">Vários de uma vez, de qualquer tamanho</span>
             </button>
           )}
           {uploadError && <p className="mt-2 text-sm text-destructive">{uploadError}</p>}
-          <p className="mt-2 text-xs text-muted-foreground">
-            A leitura do PDF acontece nesta aba (um por vez). Depois que a barra passa de 40%, a indexação continua no servidor — pode fechar a aba.
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            A leitura do PDF acontece nesta aba. Depois que a barra passa de 40%, a indexação continua no servidor — pode fechar a aba.
           </p>
         </div>
 
-        <div className="mt-8 flex gap-2 border-b border-border">
-          {(["mine", "public"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-            >
-              {t === "mine" ? `Meus livros (${mine.length})` : `Biblioteca pública (${publicDocs.length})`}
-            </button>
-          ))}
+        {/* Abas */}
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="flex rounded-lg border border-border bg-black/20 p-0.5 text-sm">
+            {(["mine", "public"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${tab === t ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {t === "mine" ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
+                {t === "mine" ? `Meus livros (${mine.length})` : `Biblioteca pública (${publicDocs.length})`}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {tab === "mine" ? "Privados: só você e a sua IA usam. Públicos: todos os usuários e a IA de todos." : "Livros que a comunidade publicou. A IA de todos consulta estes livros."}
+          </p>
         </div>
 
-        {tab === "public" && (
-          <div className="mt-4 space-y-6">
-            <p className="text-xs text-muted-foreground">Livros que a comunidade deixou públicos. A IA também consulta estes livros.</p>
-            {publicDocs.length === 0 && <p className="text-sm text-muted-foreground">Nenhum livro público ainda.</p>}
-            {groupBySystem(publicDocs).map(([sys, list]) => (
-              <section key={sys}>
-                <h2 className="mb-2 font-display text-lg font-semibold text-primary">{sys}</h2>
-                <div className="space-y-2">
-                  {list.map((doc) => (
-                    <div key={doc.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
-                      <FileText className="size-5 shrink-0 text-primary" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-foreground">{doc.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {CATEGORIES.find((c) => c.value === doc.category)?.label}
-                          {doc.page_count ? ` · ${doc.page_count} páginas` : ""}
-                          {doc.user_id === userId ? " · seu" : ""}
-                        </p>
-                      </div>
-                      <button onClick={() => open(doc.id)} className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:border-primary">
-                        <ExternalLink className="size-3.5" /> Abrir
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </section>
+        {isLoading && (
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-32 animate-pulse rounded-2xl border border-border bg-card/40" />
             ))}
           </div>
         )}
-
-        <div className={`mt-4 space-y-6 ${tab === "mine" ? "" : "hidden"}`}>
-          {isLoading && <p className="text-sm text-muted-foreground">Carregando...</p>}
-          {!isLoading && mine.length === 0 && (
-            <div className="rounded-xl border border-border bg-card p-8 text-center">
-              <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">
-                Sua biblioteca está vazia. Envie um PDF para a IA consultar nas respostas.
-              </p>
-            </div>
-          )}
-          {groupBySystem(mine).map(([sys, list]) => (
-          <section key={sys}>
-          <h2 className="mb-2 font-display text-lg font-semibold text-primary">{sys}</h2>
-          <div className="space-y-2">
-          {list.map((doc) => {
-            const job = jobs[doc.id];
-            const active = !!job || isIngesting(doc.id);
-            const progress = Math.round(job?.progress ?? doc.progress ?? 0);
-            const stalled = doc.status === "processing" && !active && !doc.extracted;
-            return (
-              <div key={doc.id} className="rounded-xl border border-border bg-card px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <FileText className="size-5 shrink-0 text-primary" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground">{doc.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {CATEGORIES.find((c) => c.value === doc.category)?.label}
-                      {doc.system ? ` · ${doc.system}` : ""}
-                      {doc.page_count ? ` · ${doc.page_count} páginas` : ""}
-                    </p>
-                  </div>
-                  {doc.status === "processing" && (
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Loader2 className="size-3.5 animate-spin" /> {progress}%
-                    </span>
-                  )}
-                  {doc.status === "ready" && <span className="text-xs font-medium text-primary">Pronto</span>}
-                  {doc.status === "error" && (
-                    <span className="flex items-center gap-1.5 text-xs text-destructive">
-                      <AlertCircle className="size-3.5" /> Erro
-                    </span>
-                  )}
-                  {(doc.status === "error" || stalled) && (
-                    <button
-                      onClick={() => reprocess(doc.id)}
-                      className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:border-primary"
-                    >
-                      <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
-                    </button>
-                  )}
-                  {doc.status !== "error" && (
-                    <button
-                      onClick={() => toggleVisibility(doc.id, doc.visibility === "public")}
-                      title={doc.visibility === "public" ? "Público — clique para tornar privado" : "Privado — clique para publicar"}
-                      className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${doc.visibility === "public" ? "border-primary text-primary" : "border-border text-muted-foreground hover:border-primary"}`}
-                    >
-                      {doc.visibility === "public" ? <Globe className="size-3.5" /> : <Lock className="size-3.5" />}
-                      {doc.visibility === "public" ? "Público" : "Privado"}
-                    </button>
-                  )}
-                  {!active && (
-                    <button
-                      onClick={() => remove(doc.id)}
-                      className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-destructive"
-                      aria-label="Excluir documento"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  )}
-                </div>
-                {doc.status === "processing" && (
-                  <div className="mt-2.5">
-                    <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
-                      <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {job?.phase ??
-                        (stalled
-                          ? "Leitura interrompida — clique em Retomar."
-                          : doc.extracted
-                            ? "Indexando em segundo plano — pode fechar a aba."
-                            : "Lendo em outra aba...")}
-                    </p>
-                  </div>
-                )}
-                {doc.error && <p className={`mt-1.5 text-xs ${doc.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>{doc.error}</p>}
-              </div>
-            );
-          })}
+        {!isLoading && shown.length === 0 && (
+          <div className="mt-5 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+            <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">{tab === "mine" ? "Sua biblioteca está vazia. Envie um PDF para a IA consultar nas respostas." : "Nenhum livro público ainda."}</p>
           </div>
+        )}
+        {groupBySystem(shown).map(([sys, list]) => (
+          <section key={sys} className="mt-8">
+            <div className="mb-3 flex items-center gap-3">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-foreground">{sys}</h2>
+              <span className="h-px flex-1 bg-border" />
+              <span className="text-xs text-muted-foreground">{list.length}</span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map((doc, i) => bookCard(doc, tab === "mine", i))}</div>
           </section>
-          ))}
-        </div>
+        ))}
       </div>
     </div>
   );

@@ -1,8 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Dices } from "lucide-react";
+import { BookOpen, Dices, ScrollText, Skull, UserPlus } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { normalizeSheet } from "@/lib/sheets";
+import { CharacterAvatar } from "@/components/sheet/CharacterAvatar";
 import { createThread } from "@/lib/threads.functions";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 
@@ -21,10 +24,10 @@ export const Route = createFileRoute("/_app/chat/")({
 });
 
 const SUGGESTIONS = [
-  "Crie um NPC de suporte NEX 50% para Ordem Paranormal, focado em proteger o grupo",
-  "Crie um guerreiro nível 8 de Tormenta20 especializado em tanque",
-  "Preciso de um vilão para campanha de horror cósmico focado em controle",
-  "Role 3d6+2 para mim",
+  { icon: UserPlus, title: "Criar personagem", text: "Crie um NPC de suporte NEX 50% para Ordem Paranormal, focado em proteger o grupo" },
+  { icon: Skull, title: "Ameaça para a sessão", text: "Preciso de um vilão para campanha de horror cósmico focado em controle" },
+  { icon: BookOpen, title: "Tirar dúvida de regra", text: "Como funcionam os rituais de 2º círculo em Ordem Paranormal?" },
+  { icon: Dices, title: "Rolar dados", text: "Role 3d6+2 para mim" },
 ];
 
 export const PENDING_KEY = "fichamaker:pending-message";
@@ -34,6 +37,19 @@ function ChatHome() {
   const queryClient = useQueryClient();
   const createThreadFn = useServerFn(createThread);
   const [busy, setBusy] = useState(false);
+  const { data: recent = [] } = useQuery({
+    queryKey: ["recent-sheets"],
+    queryFn: async () => {
+      const { data: u } = await supabase.auth.getUser();
+      const { data } = await supabase
+        .from("characters")
+        .select("id, name, data")
+        .eq("user_id", u.user?.id ?? "")
+        .order("updated_at", { ascending: false })
+        .limit(6);
+      return (data ?? []).map((r) => ({ id: r.id, name: r.name, image: normalizeSheet(r.data).image }));
+    },
+  });
 
   async function start(text: string) {
     if (busy || !text.trim()) return;
@@ -62,19 +78,47 @@ function ChatHome() {
           </p>
         </div>
         <ChatComposer onSubmit={start} disabled={busy} />
-        <div className="mt-6 grid gap-2 sm:grid-cols-2">
-          {SUGGESTIONS.map((s, i) => (
+        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          {SUGGESTIONS.map((sg, i) => (
             <button
-              key={s}
-              onClick={() => start(s)}
+              key={sg.title}
+              onClick={() => start(sg.text)}
               disabled={busy}
               style={{ animationDelay: `${120 + i * 60}ms` }}
-              className="animate-rise rounded-xl border border-border bg-card/60 p-3.5 text-left text-sm text-muted-foreground hover-crimson hover:-translate-y-0.5 hover:text-foreground"
+              className="group flex animate-rise items-start gap-3 rounded-2xl border border-border bg-card/60 p-4 text-left hover-crimson hover:-translate-y-0.5"
             >
-              {s}
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] transition-colors group-hover:border-primary/40 group-hover:bg-primary/10">
+                <sg.icon className="size-4 text-foreground transition-colors group-hover:text-primary" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">{sg.title}</span>
+                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{sg.text}</span>
+              </span>
             </button>
           ))}
         </div>
+
+        {recent.length > 0 && (
+          <div className="mt-10 animate-rise [animation-delay:300ms]">
+            <div className="mb-3 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              <ScrollText className="size-3.5 text-primary" /> Conversar sobre uma ficha
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {recent.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => start(`Resume a ficha do ${r.name} e me diga pontos fortes, fracos e sugestões de evolução.`)}
+                  disabled={busy}
+                  className="flex items-center gap-2 rounded-full border border-border bg-card/60 py-1 pl-1 pr-3 text-sm text-foreground transition-colors hover:border-primary/50"
+                >
+                  <CharacterAvatar name={r.name} image={r.image} className="size-7 rounded-full" />
+                  {r.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
