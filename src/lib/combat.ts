@@ -68,16 +68,40 @@ export function emptyState(): CombatState {
   return { status: "setup", round: 0, turn: 0, combatants: [] };
 }
 
+function fixPool(p: unknown): Pool | undefined {
+  if (p === undefined || p === null) return undefined;
+  if (typeof p === "number") return { current: p, max: p };
+  if (typeof p !== "object") return undefined;
+  const o = p as Record<string, unknown>;
+  const max = Number(o["max"] ?? o["current"]) || 0;
+  return { current: Number(o["current"] ?? max) || 0, max };
+}
+
 export function normalizeState(raw: unknown): CombatState {
   const s = (raw && typeof raw === "object" ? raw : {}) as Partial<CombatState>;
   return {
     status: s.status === "active" || s.status === "ended" ? s.status : "setup",
     round: Number(s.round) || 0,
     turn: Number(s.turn) || 0,
-    combatants: Array.isArray(s.combatants) ? s.combatants.map((c) => ({ ...c, conditions: c.conditions ?? [] })) : [],
+    combatants: Array.isArray(s.combatants)
+      ? s.combatants
+          .filter((c): c is Combatant => !!c && typeof c === "object")
+          .map((c) => ({
+            ...c,
+            id: String(c.id ?? newId()),
+            name: String(c.name ?? "Sem nome"),
+            side: c.side === "enemy" || c.side === "ally" || c.side === "player" ? c.side : "enemy",
+            pv: fixPool(c.pv) ?? { current: 0, max: 0 },
+            pe: fixPool(c.pe),
+            san: fixPool(c.san),
+            pm: fixPool(c.pm),
+            defense: Number(c.defense) || 0,
+            conditions: Array.isArray(c.conditions) ? c.conditions.map(String) : [],
+          }))
+      : [],
     threat: s.threat,
     scene: s.scene,
-    log: Array.isArray(s.log) ? s.log.slice(-LOG_MAX) : [],
+    log: Array.isArray(s.log) ? s.log.filter((e) => e && typeof e === "object" && typeof e.text === "string").slice(-LOG_MAX) : [],
   };
 }
 

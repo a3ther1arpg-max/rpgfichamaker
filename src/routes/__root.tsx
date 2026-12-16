@@ -51,6 +51,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+        {error instanceof Error && error.message && (
+          <p className="mt-3 break-words rounded-md border border-border bg-card px-3 py-2 text-left font-mono text-[11px] text-muted-foreground">{error.message.slice(0, 400)}</p>
+        )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
