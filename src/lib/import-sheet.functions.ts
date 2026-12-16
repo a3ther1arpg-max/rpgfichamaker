@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Issue, Sheet } from "./sheets";
 
 const PROMPT = `Você recebe o conteúdo de uma ficha de RPG (Ordem Paranormal — geralmente exportada do C.R.I.S. — ou Tormenta20). Extraia TODOS os dados e responda SOMENTE com um objeto JSON (sem markdown) neste formato:
 {"system":"ordem|t20|outro","kind":"character|npc|creature","name":"","concept":"","level":0,"className":"","trail":"","origin":"","race":"","deity":"","patent":"",
@@ -40,8 +41,8 @@ function fsToJs(v: FsValue): unknown {
   return null;
 }
 
-/** Fichas do C.R.I.S. ficam no Firestore público (coleção characters). */
-async function readCris(url: string) {
+/** Fichas do C.R.I.S. ficam no Firestore público (coleção characters). Devolve o documento bruto. */
+async function readCrisRaw(url: string): Promise<Record<string, unknown> | null> {
   const m = url.match(/crisordemparanormal\.com\/(?:agente|ficha|character)\/([A-Za-z0-9_-]+)/);
   if (!m) return null;
   const res = await fetch(`https://firestore.googleapis.com/v1/projects/cris-ordem-paranormal/databases/(default)/documents/characters/${m[1]}`);
@@ -50,14 +51,10 @@ async function readCris(url: string) {
   }
   if (!res.ok) return null;
   const json = (await res.json()) as { fields?: Record<string, FsValue> };
-  const data = fsToJs({ mapValue: { fields: json.fields ?? {} } }) as Record<string, unknown>;
-  delete data["sheetPictureURL"];
-  return `FICHA DO C.R.I.S. (Ordem Paranormal) EM JSON BRUTO:\n${JSON.stringify(data)}`;
+  return fsToJs({ mapValue: { fields: json.fields ?? {} } }) as Record<string, unknown>;
 }
 
 async function readUrl(url: string) {
-  const cris = await readCris(url);
-  if (cris) return cris;
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 FichaMaker" } }).catch(() => null);
   const direct = res?.ok ? htmlToText(await res.text()) : "";
   if (direct.length > 800) return direct;
@@ -88,6 +85,26 @@ export const importSheet = createServerFn({ method: "POST" })
     const { createGatewayProvider, CHAT_MODEL } = await import("./gateway.server");
     const { normalizeSheet, validateSheet } = await import("./sheets");
 
+    const save = async (sheet: Sheet, issues: Issue[]) => {
+      const { data: row, error } = await context.supabase
+        .from("characters")
+        .insert({ user_id: context.userId, name: sheet.name || "Ficha importada", system: sheet.system, kind: sheet.kind, data: sheet as never })
+        .select("id")
+        .single();
+      if (error) throw new Error(error.message);
+      return { id: row.id, name: sheet.name, issues };
+    };
+
+    // C.R.I.S.: os dados já vêm estruturados, então a conversão é direta (sem IA e sem limite de uso).
+    if (data.url) {
+      const cris = await readCrisRaw(data.url);
+      if (cris) {
+        const { crisToSheet } = await import("./cris");
+        const { sheet, issues } = validateSheet(normalizeSheet(crisToSheet(cris)), { autoFix: false });
+        return save(sheet, issues);
+      }
+    }
+
     let text = data.text ?? "";
     if (data.url) text = await readUrl(data.url);
     if (!text && !data.pdfBase64) throw new Error("Envie um link ou um PDF.");
@@ -115,11 +132,5 @@ export const importSheet = createServerFn({ method: "POST" })
     if (typeof parsed["error"] === "string") throw new Error(parsed["error"]);
 
     const { sheet, issues } = validateSheet(normalizeSheet(parsed), { autoFix: false });
-    const { data: row, error } = await context.supabase
-      .from("characters")
-      .insert({ user_id: context.userId, name: sheet.name || "Ficha importada", system: sheet.system, kind: sheet.kind, data: sheet as never })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-    return { id: row.id, name: sheet.name, issues };
+    return save(sheet, issues);
   });

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, BookOpen, ExternalLink, FileText, Globe, Loader2, Lock, RotateCw, Send, Trash2, Upload, X } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
-import { getDocumentUrl } from "@/lib/public-docs.functions";
+import { createDocumentUpload, deleteDocumentFile, getDocumentUrl } from "@/lib/public-docs.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs } from "@/lib/pdf-ingest";
 
@@ -45,8 +45,8 @@ function groupBySystem<T extends { system: string | null }>(list: T[]) {
 }
 
 const MAX_SIZE = 1024 * 1024 * 1024; // 1GB
-// Limite por arquivo do Storage no plano grátis do Supabase. Acima disso, só o texto
-// (lido no navegador) é salvo para a IA; o PDF original não fica disponível para baixar.
+// Limite por arquivo do Supabase Storage no plano grátis. Só vale quando a R2 não está
+// configurada: acima disso, só o texto (lido no navegador) é salvo para a IA.
 const STORAGE_MAX_SIZE = 50 * 1024 * 1024;
 
 function formatSize(bytes: number) {
@@ -66,6 +66,8 @@ function BibliotecaPage() {
   const { session } = useSession();
   const userId = session?.user.id;
   const openDoc = useServerFn(getDocumentUrl);
+  const prepareUpload = useServerFn(createDocumentUpload);
+  const deleteFile = useServerFn(deleteDocumentFile);
 
   const { data: documents = [], isLoading } = useQuery({
     queryKey: ["documents"],
@@ -159,22 +161,40 @@ function BibliotecaPage() {
         .single();
       if (insertError) throw insertError;
 
+      const markFailed = async (message: string) => {
+        await supabase.from("documents").update({ status: "error", error: `Falha no envio: ${message}` }).eq("id", doc.id);
+      };
+
+      // Cloudflare R2 (sem limite de 50 MB), quando configurada no servidor
+      const { url: r2Url } = await prepareUpload({ data: { id: doc.id } });
+      if (r2Url) {
+        // Envio do arquivo e leitura do texto acontecem ao mesmo tempo
+        const upload = fetch(r2Url, { method: "PUT", body: file, headers: { "Content-Type": "application/pdf" } }).then(async (res) => {
+          if (!res.ok) {
+            await markFailed(`servidor de arquivos respondeu ${res.status}`);
+            throw new Error(`Falha no envio de "${file.name}" (${res.status}).`);
+          }
+        });
+        void ingestPdf(doc.id, file);
+        await upload;
+        return;
+      }
+
       if (file.size > STORAGE_MAX_SIZE) {
-        // Grande demais para guardar: a IA ainda lê o texto, mas o arquivo não é enviado.
+        // Grande demais para o Supabase Storage: a IA ainda lê o texto, mas o arquivo não é enviado.
         void ingestPdf(doc.id, file);
         setUploadError(
-          `"${file.name}" tem ${formatSize(file.size)}, acima de 50 MB: o texto foi salvo para a IA consultar, mas o PDF original não fica disponível para abrir ou baixar. Para guardá-lo, comprima o PDF para menos de 50 MB e envie de novo.`,
+          `"${file.name}" tem ${formatSize(file.size)}, acima de 50 MB: o texto foi salvo para a IA consultar, mas o PDF original não fica disponível para abrir ou baixar.`,
         );
         return;
       }
 
-      // Envio do arquivo e leitura do texto acontecem ao mesmo tempo
       const upload = supabase.storage
         .from("documents")
         .upload(path, file, { contentType: "application/pdf" })
         .then(async ({ error }) => {
           if (error) {
-            await supabase.from("documents").update({ status: "error", error: `Falha no envio: ${error.message}` }).eq("id", doc.id);
+            await markFailed(error.message);
             throw error;
           }
         });
@@ -185,18 +205,30 @@ function BibliotecaPage() {
     }
   }
 
-  async function reprocess(id: string, storagePath: string) {
-    const { data, error } = await supabase.storage.from("documents").download(storagePath);
-    if (error || !data) {
+  async function reprocess(id: string) {
+    let data: Blob | null = null;
+    try {
+      const { url } = await openDoc({ data: { id } });
+      const res = await fetch(url);
+      if (res.ok) data = await res.blob();
+    } catch {
+      data = null;
+    }
+    if (!data) {
       await supabase.from("documents").update({ status: "error", error: "Arquivo não encontrado. Envie o PDF novamente." }).eq("id", id);
       return;
     }
     void ingestPdf(id, data);
   }
 
-  async function remove(id: string, storagePath: string) {
+  async function remove(id: string) {
     if (!confirm("Excluir este documento da biblioteca?")) return;
-    await supabase.storage.from("documents").remove([storagePath]);
+    try {
+      await deleteFile({ data: { id } });
+    } catch (e) {
+      alert(`Não foi possível excluir o arquivo: ${(e as Error).message}`);
+      return;
+    }
     await supabase.from("documents").delete().eq("id", id);
     queryClient.invalidateQueries({ queryKey: ["documents"] });
   }
@@ -386,7 +418,7 @@ function BibliotecaPage() {
                   )}
                   {(doc.status === "error" || stalled) && (
                     <button
-                      onClick={() => reprocess(doc.id, doc.storage_path)}
+                      onClick={() => reprocess(doc.id)}
                       className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-foreground hover:border-primary"
                     >
                       <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
@@ -404,7 +436,7 @@ function BibliotecaPage() {
                   )}
                   {!active && (
                     <button
-                      onClick={() => remove(doc.id, doc.storage_path)}
+                      onClick={() => remove(doc.id)}
                       className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-destructive"
                       aria-label="Excluir documento"
                     >
