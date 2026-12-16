@@ -19,6 +19,9 @@ Você é um agente: use suas ferramentas ativamente antes de responder.
 - Use search_documents para consultar os livros e documentos que o usuário enviou (regras, classes, habilidades, equipamentos, lore). Esta é a fonte de maior prioridade.
 - Use search_web quando a informação não estiver nos documentos ou quando o usuário pedir algo de um sistema sem documentos enviados.
 - Use roll_dice quando o usuário pedir rolagens de dados.
+- Você TEM acesso às fichas salvas do usuário: use list_sheets para encontrá-las (pelo nome) e get_sheet para ler a ficha completa antes de resumir, explicar, calcular testes ou dar conselhos sobre ela. Nunca diga que não consegue ver as fichas.
+- Use update_sheet quando o usuário pedir para mudar algo numa ficha salva (ex.: "tira 5 de PV do Félix", "adiciona esse item"). Leia a ficha antes e envie listas completas.
+- Use list_library para saber quais livros o usuário tem na Biblioteca.
 - Use create_character_sheet SEMPRE que criar um personagem, NPC ou criatura: a ferramenta valida a ficha pelas regras do sistema e corrige o que for derivado (PV, PE, SAN, PM). Depois explique as escolhas e as correções/erros retornados. Se houver erros, corrija e chame a ferramenta de novo.
 - Parâmetro save: use save=true SOMENTE quando o usuário pedir para salvar/guardar a ficha (ex.: "salva", "guarda nas fichas"). Caso contrário use save=false — o app mostra um botão "Salvar em Fichas". Se o usuário pedir depois para salvar uma ficha já mostrada, chame a ferramenta de novo com os mesmos dados e save=true. Ao salvar, avise que ela está na aba Fichas.
 
@@ -93,6 +96,7 @@ export const Route = createFileRoute("/api/chat")({
         const { normalizeSheet, validateSheet } = await import("@/lib/sheets");
         const { createGatewayProvider, embedTexts, describeAiError, CHAT_MODEL } = await import("@/lib/gateway.server");
         const { searchWeb } = await import("@/lib/websearch.server");
+        const { sheetTools } = await import("@/lib/chat-tools.server");
         const gateway = createGatewayProvider();
         const modelMessages = await convertToModelMessages(messages);
 
@@ -120,13 +124,22 @@ export const Route = createFileRoute("/api/chat")({
                 query: z.string().describe("O que buscar nos documentos, em linguagem natural"),
               }),
               execute: async ({ query }) => {
-                const [embedding] = await embedTexts([query]);
-                const { data, error } = await supabaseAdmin.rpc("match_chunks", {
-                  query_embedding: JSON.stringify(embedding),
-                  match_count: 6,
-                  p_user_id: userId,
-                });
-                if (error) return { results: [], note: `Erro na busca: ${error.message}` };
+                const { textSearchChunks } = await import("@/lib/chat-tools.server");
+                let data: { document_id: string; title: string; page: number | null; content: string; similarity: number }[] | null = null;
+                try {
+                  const [embedding] = await embedTexts([query]);
+                  const res = await supabaseAdmin.rpc("match_chunks", {
+                    query_embedding: JSON.stringify(embedding),
+                    match_count: 6,
+                    p_user_id: userId,
+                  });
+                  if (res.error) throw new Error(res.error.message);
+                  data = res.data;
+                } catch (err) {
+                  // Sem embeddings (ex.: sem GEMINI_API_KEY): busca por palavras nos trechos.
+                  console.warn("Busca semântica falhou, usando busca por texto:", (err as Error).message);
+                  data = await textSearchChunks(supabaseAdmin, userId, query);
+                }
                 if (!data || data.length === 0) {
                   return { results: [], note: "Nenhum trecho relevante encontrado nos documentos do usuário." };
                 }
@@ -142,6 +155,7 @@ export const Route = createFileRoute("/api/chat")({
                 };
               },
             }),
+            ...sheetTools(supabaseAdmin, userId),
             search_web: tool({
               description:
                 "Pesquisa na internet por regras, classes, raças, criaturas, habilidades, equipamentos, lore e terminologia de RPG quando os documentos do usuário não têm a informação.",

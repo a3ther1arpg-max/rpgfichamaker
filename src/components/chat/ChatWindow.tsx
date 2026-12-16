@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ReactMarkdown from "react-markdown";
@@ -11,16 +11,17 @@ function ToolBadge({ part }: { part: Record<string, unknown> }) {
   const name = String(part["type"] ?? "").replace("tool-", "");
   const state = String(part["state"] ?? "");
   const done = state === "output-available";
-  const label =
-    name === "search_documents"
-      ? "Consultando seus documentos"
-      : name === "search_web"
-        ? "Pesquisando na web"
-        : name === "roll_dice"
-          ? "Rolando dados"
-          : name === "create_character_sheet"
-            ? "Montando e validando a ficha"
-            : name;
+  const labels: Record<string, string> = {
+    search_documents: "Consultando seus livros",
+    search_web: "Pesquisando na web",
+    roll_dice: "Rolando dados",
+    create_character_sheet: "Montando e validando a ficha",
+    list_sheets: "Procurando suas fichas",
+    get_sheet: "Lendo a ficha",
+    update_sheet: "Atualizando a ficha",
+    list_library: "Olhando a Biblioteca",
+  };
+  const label = labels[name] ?? name;
   const Icon = name === "search_documents" ? BookOpen : name === "search_web" ? Globe : name === "roll_dice" ? Dices : Wrench;
   return (
     <div className="my-1 flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-1.5 text-xs text-muted-foreground">
@@ -35,10 +36,15 @@ export function ChatWindow({
   threadId,
   initialMessages,
   pendingMessage,
+  lastUserAt,
+  onPendingSent,
 }: {
   threadId: string;
   initialMessages: UIMessage[];
   pendingMessage?: string | null;
+  /** Quando a última mensagem salva é do usuário: a hora dela (ms). Serve para esperar a resposta por pouco tempo. */
+  lastUserAt?: number | null;
+  onPendingSent?: () => void;
 }) {
   const transport = useMemo(
     () =>
@@ -73,14 +79,19 @@ export function ChatWindow({
     if (pendingMessage && !sentPending.current) {
       sentPending.current = true;
       sendMessage({ text: pendingMessage });
+      onPendingSent?.();
     }
-  }, [pendingMessage, sendMessage]);
+  }, [pendingMessage, sendMessage, onPendingSent]);
 
-  // Se a resposta ainda está sendo gerada no servidor (usuário saiu e voltou), busca até chegar
+  // Se a resposta ainda está sendo gerada no servidor (usuário saiu e voltou), busca por até 2 min.
+  // Depois disso (ou se a IA falhou), para de esperar e deixa o usuário enviar de novo.
   const last = messages[messages.length - 1];
-  const waiting = !busy && !pendingMessage && last?.role === "user";
+  const [gaveUp, setGaveUp] = useState(false);
+  const recent = !!lastUserAt && Date.now() - lastUserAt < 120_000;
+  const waiting = !busy && !pendingMessage && !error && !gaveUp && recent && last?.role === "user";
   useEffect(() => {
     if (!waiting) return;
+    const stopAt = setTimeout(() => setGaveUp(true), Math.max(0, 120_000 - (Date.now() - (lastUserAt ?? 0))));
     const t = setInterval(async () => {
       const { data: rows } = await supabase
         .from("messages")
@@ -98,8 +109,12 @@ export function ChatWindow({
         );
       }
     }, 3000);
-    return () => clearInterval(t);
-  }, [waiting, threadId, setMessages]);
+    return () => {
+      clearInterval(t);
+      clearTimeout(stopAt);
+    };
+  }, [waiting, threadId, setMessages, lastUserAt]);
+  const unanswered = !busy && !waiting && !error && !pendingMessage && last?.role === "user";
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -158,6 +173,21 @@ export function ChatWindow({
           {(status === "submitted" || waiting) && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin text-primary" /> Consultando o grimório...
+            </div>
+          )}
+          {unanswered && (
+            <div className="rounded-lg border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+              A IA não respondeu a esta mensagem.{" "}
+              <button
+                type="button"
+                className="font-medium text-primary hover:underline"
+                onClick={() => {
+                  const text = last?.parts.find((p): p is { type: "text"; text: string } => p.type === "text")?.text;
+                  if (text) sendMessage({ text });
+                }}
+              >
+                Enviar de novo
+              </button>
             </div>
           )}
           {error && (
