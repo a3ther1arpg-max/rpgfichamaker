@@ -6,8 +6,9 @@ import { Check, Dices, Download, Minus, Plus, Search, Shield, Sparkles, Swords, 
 import { derivedStats, type Attack, type DiaryEntry, type Item, type Named, type Ritual, type Sheet, type Skill } from "@/lib/sheets";
 import { rollExpression, type RollResult } from "@/lib/dice";
 import { AddButton, ExpandCard, Prose, TextField, field, label } from "./OrdemSheet";
+import { CharacterAvatar } from "./CharacterAvatar";
 
-type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void };
+type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void; readOnly?: boolean };
 
 // ---------------- Regras ----------------
 
@@ -223,7 +224,7 @@ function Chips({ items, onChange, placeholder, empty }: { items: string[]; onCha
 
 type ActionTab = "ataques" | "defesa" | "poderes" | "magias" | "equip";
 
-export function T20Sheet({ s, set }: Props) {
+export function T20Sheet({ s, set, readOnly }: Props) {
   const [tab, setTab] = useState<ActionTab>("ataques");
   const [roll, setRoll] = useState<RollResult | null>(null);
   const [skillFilter, setSkillFilter] = useState("");
@@ -312,7 +313,10 @@ export function T20Sheet({ s, set }: Props) {
           <Card>
             <div className="grid gap-5 2xl:grid-cols-[1fr_auto]">
               <div className="min-w-0 space-y-2">
-                <input className={`${field} font-display text-2xl font-bold`} value={s.name} onChange={(e) => set({ name: e.target.value })} aria-label="Nome" />
+                <div className="flex items-center gap-4">
+                  <CharacterAvatar name={s.name} image={s.image} className="size-20" onChange={readOnly ? undefined : (image) => set({ image })} />
+                  <input className={`${field} font-display text-2xl font-bold`} value={s.name} onChange={(e) => set({ name: e.target.value })} aria-label="Nome" />
+                </div>
                 <div className="grid grid-cols-3 gap-x-3 gap-y-2">
                   <TextField l="Raça" value={s.race} onChange={(v) => set({ race: v })} />
                   <TextField l="Classe" value={s.className} onChange={(v) => set({ className: v })} />

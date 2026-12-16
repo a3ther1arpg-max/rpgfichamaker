@@ -58,6 +58,7 @@ export type Database = {
       }
       characters: {
         Row: {
+          is_public: boolean
           created_at: string
           data: Json
           id: string
@@ -70,6 +71,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          is_public?: boolean
           created_at?: string
           data?: Json
           id?: string
@@ -82,6 +84,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          is_public?: boolean
           created_at?: string
           data?: Json
           id?: string

@@ -39,6 +39,8 @@ export type Sheet = {
   personality?: string | undefined;
   history?: string | undefined;
   notes?: string | undefined;
+  /** URL da imagem do personagem */
+  image?: string | undefined;
   // Extras usados pela ficha de Tormenta20 (opcionais em qualquer sistema)
   gender?: string | undefined;
   size?: string | undefined;
@@ -203,6 +205,7 @@ export function normalizeSheet(raw: unknown): Sheet {
     personality: o["personality"] ? String(o["personality"]) : undefined,
     history: o["history"] ? String(o["history"]) : undefined,
     notes: o["notes"] ? String(o["notes"]) : undefined,
+    image: typeof o["image"] === "string" && /^https?:\/\//.test(o["image"]) ? o["image"] : undefined,
     gender: o["gender"] ? String(o["gender"]) : undefined,
     size: o["size"] ? String(o["size"]) : undefined,
     proficiencies: strList(o["proficiencies"]),

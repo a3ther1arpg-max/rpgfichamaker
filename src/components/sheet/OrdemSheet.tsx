@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Dices, Plus, Search, Shield, Sparkles, Swords } from "lucide-react";
 import { OP_NEX_VALUES, derivedStats, type Attack, type Item, type Named, type Ritual, type Sheet, type Skill } from "@/lib/sheets";
 import { rollExpression, rollOrdemTest, type RollResult } from "@/lib/dice";
+import { CharacterAvatar } from "./CharacterAvatar";
 
-type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void };
+type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void; readOnly?: boolean };
 
 export const field =
   "w-full min-w-0 border-b border-white/15 bg-transparent px-0.5 py-1 text-sm text-foreground transition-colors placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none";
@@ -278,7 +279,7 @@ export function TextField({ l, value, onChange, area, type }: { l: string; value
 
 type Tab = "combate" | "habilidades" | "rituais" | "inventario" | "descricao";
 
-export function OrdemSheet({ s, set }: Props) {
+export function OrdemSheet({ s, set, readOnly }: Props) {
   const [tab, setTab] = useState<Tab>("combate");
   const [filter, setFilter] = useState("");
   const [roll, setRoll] = useState<RollResult | null>(null);
@@ -340,9 +341,7 @@ export function OrdemSheet({ s, set }: Props) {
       {/* ---------- Coluna 1: identidade e vitais ---------- */}
       <section className="space-y-5 rounded-2xl border border-border bg-card/50 p-5">
         <div className="flex items-start gap-4">
-          <div className="flex size-16 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-gradient-to-br from-primary/20 to-transparent font-display text-2xl font-bold text-foreground">
-            {(s.name || "?").slice(0, 1)}
-          </div>
+          <CharacterAvatar name={s.name} image={s.image} className="size-24" onChange={readOnly ? undefined : (image) => set({ image })} />
           <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-2">
             <div className="col-span-2">
               <span className={label}>Personagem</span>

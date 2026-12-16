@@ -174,5 +174,6 @@ export function crisToSheet(d: Raw): Sheet {
     personality: htmlToPlain(desc["personal"]) || undefined,
     history: htmlToPlain(desc["history"]) || undefined,
     notes: notes || undefined,
+    image: /^https?:\/\//.test(str(d["sheetPictureURL"])) ? str(d["sheetPictureURL"]) : undefined,
   };
 }

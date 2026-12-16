@@ -68,6 +68,25 @@ async function readUrl(url: string) {
   return md;
 }
 
+/** Baixa a imagem (até 5 MB) e guarda no bucket público "avatars". Devolve a URL nova ou null. */
+async function copyImage(url: string, userId: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !type.startsWith("image/")) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > 5 * 1024 * 1024) return null;
+    const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabaseAdmin.storage.from("avatars").upload(path, buf, { contentType: type.split(";")[0] });
+    if (error) return null;
+    return supabaseAdmin.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+  } catch {
+    return null;
+  }
+}
+
 export const importSheet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
@@ -76,6 +95,7 @@ export const importSheet = createServerFn({ method: "POST" })
         url: z.string().url().optional(),
         text: z.string().max(200_000).optional(),
         pdfBase64: z.string().max(12_000_000).optional(),
+        json: z.unknown().optional(),
         save: z.boolean().default(true),
       })
       .parse(d),
@@ -86,6 +106,8 @@ export const importSheet = createServerFn({ method: "POST" })
     const { normalizeSheet, validateSheet } = await import("./sheets");
 
     const save = async (sheet: Sheet, issues: Issue[]) => {
+      // Guarda uma cópia da imagem no Storage do site (os links do C.R.I.S./Discord expiram ou somem).
+      if (sheet.image) sheet.image = (await copyImage(sheet.image, context.userId)) ?? sheet.image;
       const { data: row, error } = await context.supabase
         .from("characters")
         .insert({ user_id: context.userId, name: sheet.name || "Ficha importada", system: sheet.system, kind: sheet.kind, data: sheet as never })
@@ -94,6 +116,29 @@ export const importSheet = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       return { id: row.id, name: sheet.name, issues };
     };
+
+    // Arquivo .json (FichaMaker, Foundry/Tormenta20, Fichas de Nimb, C.R.I.S.): conversão direta.
+    if (data.json !== undefined) {
+      const { jsonToSheet } = await import("./importers/json");
+      const parsed = jsonToSheet(data.json);
+      if (!parsed) throw new Error("Não reconheci esse JSON. Aceito fichas exportadas do FichaMaker, do Foundry (Tormenta20), do Fichas de Nimb e do C.R.I.S.");
+      const { sheet, issues } = validateSheet(parsed, { autoFix: false });
+      return save(sheet, issues);
+    }
+
+    // Fichas de Nimb (Tormenta20): API pública, conversão direta.
+    if (data.url) {
+      const { nimbSheetId, nimbToSheet } = await import("./importers/nimb");
+      const nimbId = nimbSheetId(data.url);
+      if (nimbId) {
+        const res = await fetch(`https://fichas-backend.fly.dev/api/sheets/${nimbId}`, { headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`Não consegui ler essa ficha do Fichas de Nimb (${res.status}). Confira se o link está certo e se a ficha é pública.`);
+        const body = (await res.json()) as { data?: Record<string, unknown> };
+        if (!body.data) throw new Error("O Fichas de Nimb não devolveu a ficha.");
+        const { sheet, issues } = validateSheet(normalizeSheet(nimbToSheet(body.data)), { autoFix: false });
+        return save(sheet, issues);
+      }
+    }
 
     // C.R.I.S.: os dados já vêm estruturados, então a conversão é direta (sem IA e sem limite de uso).
     if (data.url) {
