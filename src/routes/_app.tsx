@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { BookOpen, Dices, ScrollText, Swords, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { Logo } from "@/components/Logo";
 import { useSession } from "@/hooks/use-session";
 import { createThread, deleteThread } from "@/lib/threads.functions";
 
@@ -46,7 +47,7 @@ function AppLayout() {
           <button onClick={() => setMobileOpen(true)} aria-label="Abrir menu" className="text-foreground">
             <Menu className="size-5" />
           </button>
-          <span className="font-display text-sm font-bold tracking-[0.12em] text-foreground">FICHAMAKER</span>
+          <Logo size="size-6" text="text-base" />
         </div>
         <Outlet />
       </main>
@@ -97,10 +98,7 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 pb-4 pt-5">
         <Link to="/chat" onClick={onNavigate} className="flex items-center gap-2.5">
-          <span className="flex size-8 items-center justify-center rounded-lg border border-primary/30 bg-primary/10">
-            <Dices className="size-4.5 text-primary" />
-          </span>
-          <span className="font-display text-base font-bold tracking-[0.12em] text-sidebar-foreground">FICHAMAKER</span>
+          <Logo size="size-8" text="text-lg" />
         </Link>
         <button onClick={onNavigate} className="text-muted-foreground md:hidden" aria-label="Fechar menu">
           <X className="size-5" />
