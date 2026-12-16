@@ -29,6 +29,25 @@ function createRunIdFetch(initialRunId?: string) {
   };
 }
 
+/**
+ * fetch da NVIDIA: desliga o "modo pensando" (raciocínio longo antes de responder), que deixa os modelos
+ * Qwen/GLM/Kimi bem mais lentos. Para ligar de novo, defina NVIDIA_THINKING=on.
+ */
+const nvidiaFetch: typeof fetch = async (input, init) => {
+  if (process.env["NVIDIA_THINKING"] !== "on" && init?.body && typeof init.body === "string") {
+    try {
+      const body = JSON.parse(init.body) as Record<string, unknown>;
+      if (body["messages"]) {
+        body["chat_template_kwargs"] = { ...(body["chat_template_kwargs"] as object | undefined), enable_thinking: false, thinking: false };
+        init = { ...init, body: JSON.stringify(body) };
+      }
+    } catch {
+      /* corpo não-JSON: envia como está */
+    }
+  }
+  return fetch(input, init);
+};
+
 const NO_AI_KEY_MESSAGE =
   "IA não configurada: defina NVIDIA_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.";
 
@@ -52,7 +71,7 @@ export function nvidiaModelIds(): string[] {
 export function nvidiaModels() {
   const apiKey = process.env["NVIDIA_API_KEY"];
   if (!apiKey) return [];
-  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey });
+  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey, fetch: nvidiaFetch });
   return nvidiaModelIds().map((id) => ({ id, model: nvidia(id) }));
 }
 
@@ -112,7 +131,7 @@ export function hasPdfModel() {
 export function createVisionModel() {
   const apiKey = process.env["NVIDIA_API_KEY"];
   if (!apiKey) return null;
-  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey });
+  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey, fetch: nvidiaFetch });
   return nvidia(process.env["NVIDIA_VISION_MODEL"]?.trim() || NVIDIA_VISION_DEFAULT);
 }
 

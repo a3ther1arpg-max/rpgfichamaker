@@ -414,6 +414,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      search_chunks_text: {
+        Args: { q: string; p_user_id: string; match_count: number }
+        Returns: { document_id: string; title: string; page: number | null; content: string; rank: number }[]
+      }
       can_view_combat: {
         Args: { _combat: string; _uid: string }
         Returns: boolean

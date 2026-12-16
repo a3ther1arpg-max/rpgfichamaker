@@ -16,7 +16,7 @@ const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 const SYSTEM_PROMPT = `Você é o FichaMaker, um assistente de IA especializado em RPG de mesa (tabletop RPG). Você responde SEMPRE em português brasileiro.
 
 Você é um agente: use suas ferramentas ativamente antes de responder.
-- Use search_documents para consultar os livros e documentos que o usuário enviou (regras, classes, habilidades, equipamentos, lore). Esta é a fonte de maior prioridade.
+- Use search_documents para consultar os livros (do usuário e públicos): regras, classes, habilidades, rituais, magias, equipamentos, criaturas, lore. Esta é a fonte de maior prioridade. Passe keywords com os termos exatos do livro e sinônimos; se a primeira busca não trouxer o que precisa, busque de novo com outras palavras. Use read_pages para ler a página inteira quando o trecho estiver cortado ou quando precisar dos números exatos.
 - Use search_web quando a informação não estiver nos documentos ou quando o usuário pedir algo de um sistema sem documentos enviados.
 - Use roll_dice quando o usuário pedir rolagens de dados.
 - Você TEM acesso às fichas salvas do usuário: use list_sheets para encontrá-las (pelo nome) e get_sheet para ler a ficha completa antes de resumir, explicar, calcular testes ou dar conselhos sobre ela. Nunca diga que não consegue ver as fichas.
@@ -47,6 +47,13 @@ Citações: sempre indique a origem das informações:
 - [📖 Nome do Documento — p. X] para trechos dos PDFs do usuário (o app mostra os trechos clicáveis abaixo da resposta)
 - [🌐 Fonte: nome do site] para buscas web
 - Deixe claro quando algo é criação sua (homebrew).
+
+PRECISÃO (obrigatório):
+- Números, custos, dados de dano, pré-requisitos, NEX/nível mínimo e textos de habilidades/rituais/magias devem vir dos livros encontrados. Copie os valores exatamente; não arredonde nem "lembre de cabeça".
+- Se os trechos não trouxerem a informação, diga claramente que não encontrou nos livros e só então use a internet ou seu conhecimento, avisando a fonte.
+- Ao criar fichas: confira no livro cada poder, ritual, magia e item escolhido (nome exato, custo, pré-requisito) antes de colocar na ficha, e respeite os limites do NEX/nível. Use os erros e avisos de create_character_sheet para corrigir antes de apresentar.
+- Ao falar de uma ficha salva, leia com get_sheet; não invente valores da ficha.
+- Seja direto: responda primeiro o que foi perguntado e depois os detalhes.
 
 Nunca finja que uma informação veio de um documento se não veio. Se as fontes conflitarem, avise o usuário e diga qual usou.`;
 
@@ -100,6 +107,28 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createGatewayProvider();
         const modelMessages = await convertToModelMessages(messages);
 
+        // Busca antecipada: procura nos livros com o texto da pergunta enquanto a IA é preparada,
+        // e entrega os trechos já no prompt (evita uma volta de ferramenta, que é a parte lenta).
+        let preContext = "";
+        if (userText && userText.trim().length >= 8) {
+          try {
+            const { hybridSearch } = await import("@/lib/search.server");
+            const hits = await Promise.race([
+              hybridSearch(supabaseAdmin, userId, userText, { limit: 6, semanticTimeoutMs: 4000 }),
+              new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000)),
+            ]);
+            if (hits.length > 0) {
+              preContext =
+                "\n\nTRECHOS DOS LIVROS JÁ ENCONTRADOS PARA ESTA PERGUNTA (busca automática; confira se são relevantes, cite a fonte e use search_documents/read_pages se faltar algo):\n" +
+                hits
+                  .map((h, i) => `[${i + 1}] ${h.title}${h.page ? ` — p. ${h.page}` : ""} (document_id ${h.document_id})\n${h.content.slice(0, 1200)}`)
+                  .join("\n---\n");
+            }
+          } catch {
+            /* sem livros ou busca lenta: segue sem contexto antecipado */
+          }
+        }
+
         // Fallback opcional: Gemini direto com a chave do usuário (só usado se o gateway falhar)
         const geminiKey = process.env["GEMINI_API_KEY"];
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -110,49 +139,49 @@ export const Route = createFileRoute("/api/chat")({
         }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const makeStream = (model: any) =>
+        const makeStream = (model: any, abortSignal?: AbortSignal) =>
           streamText({
             model,
-            system: SYSTEM_PROMPT,
+            ...(abortSignal ? { abortSignal } : {}),
+            system: SYSTEM_PROMPT + preContext,
             messages: modelMessages,
             stopWhen: stepCountIs(50),
             tools: {
             search_documents: tool({
               description:
-                "Busca trechos relevantes nos documentos/PDFs que o usuário enviou (livros de regras, suplementos, homebrew, lore). Use antes de responder perguntas sobre regras, classes, habilidades, equipamentos ou lore.",
+                "Busca nos livros do usuário e nos livros públicos (regras, classes, rituais, magias, criaturas, itens, lore). Combina busca por significado com busca por palavras-chave. Passe em keywords os termos exatos do livro (nomes de rituais, poderes, classes, condições, criaturas) e sinônimos prováveis. Faça várias buscas curtas se precisar.",
               inputSchema: z.object({
-                query: z.string().describe("O que buscar nos documentos, em linguagem natural"),
+                query: z.string().describe("A pergunta, em linguagem natural"),
+                keywords: z.array(z.string()).optional().describe("Termos exatos e sinônimos, ex.: [\"Armadura de Sangue\", \"ritual de sangue\", \"defesa\"]"),
               }),
-              execute: async ({ query }) => {
-                const { textSearchChunks } = await import("@/lib/chat-tools.server");
-                let data: { document_id: string; title: string; page: number | null; content: string; similarity: number }[] | null = null;
-                try {
-                  const [embedding] = await embedTexts([query], "query");
-                  const res = await supabaseAdmin.rpc("match_chunks", {
-                    query_embedding: JSON.stringify(embedding),
-                    match_count: 6,
-                    p_user_id: userId,
-                  });
-                  if (res.error) throw new Error(res.error.message);
-                  data = res.data;
-                } catch (err) {
-                  // Sem embeddings (ex.: sem GEMINI_API_KEY): busca por palavras nos trechos.
-                  console.warn("Busca semântica falhou, usando busca por texto:", (err as Error).message);
-                  data = await textSearchChunks(supabaseAdmin, userId, query);
-                }
-                if (!data || data.length === 0) {
-                  return { results: [], note: "Nenhum trecho relevante encontrado nos documentos do usuário." };
-                }
+              execute: async ({ query, keywords }) => {
+                const { hybridSearch } = await import("@/lib/search.server");
+                const hits = await hybridSearch(supabaseAdmin, userId, query, { keywords: keywords ?? [], limit: 8 });
+                if (hits.length === 0) return { results: [], note: "Nada encontrado nos livros. Tente outras palavras-chave ou diga ao usuário que não está nos livros." };
                 return {
-                  results: data.map((r: { document_id: string; title: string; page: number | null; content: string; similarity: number }) => ({
+                  results: hits.map((r) => ({
                     document_id: r.document_id,
                     title: r.title,
                     page: r.page,
                     source: `${r.title}${r.page ? ` — p. ${r.page}` : ""}`,
                     content: r.content,
-                    similarity: Math.round(r.similarity * 100) / 100,
+                    similarity: Math.round(r.score * 1000) / 1000,
+                    found_by: r.via,
                   })),
                 };
+              },
+            }),
+            read_pages: tool({
+              description:
+                "Lê o texto completo de páginas de um livro (até 4). Use depois de search_documents para conferir o contexto exato (ex.: o resto da descrição de um ritual que começa no fim de uma página).",
+              inputSchema: z.object({
+                document_id: z.string(),
+                from_page: z.number().int().positive(),
+                to_page: z.number().int().positive(),
+              }),
+              execute: async ({ document_id, from_page, to_page }) => {
+                const { readPages } = await import("@/lib/search.server");
+                return readPages(supabaseAdmin, userId, document_id, from_page, Math.max(from_page, to_page));
               },
             }),
             ...sheetTools(supabaseAdmin, userId),
@@ -268,6 +297,42 @@ export const Route = createFileRoute("/api/chat")({
               if (!content) for (const p of pending) writer.write(p as never);
               return true;
             };
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const race = async (a: { label: string; model: any }, b: { label: string; model: any }) => {
+              const ctrls = [new AbortController(), new AbortController()];
+              const its = [a, b].map((c, i) => makeStream(c.model, ctrls[i]!.signal).toUIMessageStream({ onError: describeAiError })[Symbol.asyncIterator]());
+              const labels = [a.label, b.label];
+              // Lê até o primeiro pedaço de conteúdo (texto ou chamada de ferramenta) de cada uma
+              const firstContent = async (i: number) => {
+                const pending: unknown[] = [];
+                for (;;) {
+                  const r = await its[i]!.next();
+                  if (r.done) return { i, ok: pending.length > 0, pending };
+                  const c = r.value as { type: string; errorText?: string };
+                  if (c.type === "error") {
+                    failures.push(`${labels[i]}: ${c.errorText ?? "erro desconhecido"}`);
+                    return { i, ok: false, pending };
+                  }
+                  pending.push(c);
+                  if (c.type !== "start" && c.type !== "start-step") return { i, ok: true, pending };
+                }
+              };
+              const firsts = [firstContent(0).catch(() => ({ i: 0, ok: false, pending: [] as unknown[] })), firstContent(1).catch(() => ({ i: 1, ok: false, pending: [] as unknown[] }))];
+              let win = await Promise.race(firsts);
+              if (!win.ok) win = await firsts[1 - win.i]!;
+              if (!win.ok) return false;
+              const lose = 1 - win.i;
+              ctrls[lose]!.abort();
+              void its[lose]!.return?.(undefined);
+              currentLabel = labels[win.i]!;
+              for (const p of win.pending) writer.write(p as never);
+              for (;;) {
+                const r = await its[win.i]!.next();
+                if (r.done) break;
+                writer.write(r.value as never);
+              }
+              return true;
+            };
             // Ordem: IA principal (Lovable, NVIDIA ou Gemini), depois Gemini e os outros modelos da NVIDIA.
             const { nvidiaModels } = await import("@/lib/gateway.server");
             const nvidia = nvidiaModels();
@@ -277,7 +342,19 @@ export const Route = createFileRoute("/api/chat")({
             ];
             if (geminiModel && (process.env["LOVABLE_API_KEY"] || nvidia.length > 0)) candidates.push({ label: "Gemini", model: geminiModel });
             for (const m of process.env["LOVABLE_API_KEY"] ? nvidia : nvidia.slice(1)) candidates.push({ label: m.id, model: m.model });
-            for (const c of candidates) {
+            // Corrida: as duas primeiras IAs começam juntas; a que mandar conteúdo primeiro responde
+            // e a outra é cancelada. Desligue com AI_RACE=off (gasta o dobro de chamadas).
+            let rest = candidates;
+            if (candidates.length >= 2 && process.env["AI_RACE"] !== "off") {
+              const [a, b] = candidates as [(typeof candidates)[number], (typeof candidates)[number]];
+              rest = candidates.slice(2);
+              try {
+                if (await race(a, b)) return;
+              } catch (error) {
+                failures.push(`corrida: ${describeAiError(error)}`);
+              }
+            }
+            for (const c of rest) {
               currentLabel = c.label;
               try {
                 if (await run(c.model, true)) return;
