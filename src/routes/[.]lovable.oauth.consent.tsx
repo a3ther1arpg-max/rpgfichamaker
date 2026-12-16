@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
 
 type OAuthResult = { data: { redirect_url?: string; redirect_to?: string; client?: { name?: string } } | null; error: { message: string } | null };
 type OAuthApi = {
@@ -12,7 +13,15 @@ const oauth = () => (supabase.auth as unknown as { oauth: OAuthApi }).oauth;
 
 export const Route = createFileRoute("/.lovable/oauth/consent")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Autorizar acesso — FichaMaker" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [
+    { title: "Autorizar assistente — FichaMaker RPG" },
+    { name: "description", content: "Autorize um assistente a consultar e editar suas fichas de RPG no FichaMaker." },
+    { property: "og:title", content: "Autorizar assistente — FichaMaker RPG" },
+    { property: "og:description", content: "Controle o acesso de assistentes às suas fichas, livros e combates." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+    { name: "robots", content: "noindex" },
+  ] }),
   validateSearch: (s: Record<string, unknown>) => ({
     authorization_id: typeof s['authorization_id'] === "string" ? s['authorization_id'] : "",
   }),
@@ -48,26 +57,34 @@ function Consent() {
   async function decide(approve: boolean) {
     setBusy(true);
     setError(null);
-    const { data, error } = approve
-      ? await oauth().approveAuthorization(authorization_id)
-      : await oauth().denyAuthorization(authorization_id);
-    if (error) { setBusy(false); setError(error.message); return; }
-    const target = data?.redirect_url ?? data?.redirect_to;
-    if (!target) { setBusy(false); setError("O servidor não devolveu para onde voltar."); return; }
-    window.location.href = target;
+    try {
+      const { data, error } = approve
+        ? await oauth().approveAuthorization(authorization_id)
+        : await oauth().denyAuthorization(authorization_id);
+      if (error) throw new Error(error.message);
+      const target = data?.redirect_url ?? data?.redirect_to;
+      if (!target) throw new Error("O servidor não devolveu para onde voltar.");
+      window.location.href = target;
+    } catch {
+      setBusy(false);
+      setError("Não foi possível concluir a autorização. Tente novamente.");
+    }
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-2xl">
+      <div className="w-full max-w-sm rounded-lg border border-border bg-card p-6 text-center">
         <h1 className="font-display text-2xl font-bold text-foreground">Conectar {name}</h1>
         <p className="mt-3 text-sm text-muted-foreground">
-          {name} poderá ver suas fichas, livros e combates do FichaMaker em seu nome.
+          {name} poderá consultar seus livros e combates, além de ler, criar e editar suas fichas no FichaMaker.
+        </p>
+        <p className="mt-3 text-sm text-muted-foreground">
+          A exclusão de fichas exige sua confirmação explícita. O assistente não poderá alterar fichas de outras pessoas.
         </p>
         {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
         <div className="mt-6 flex gap-3">
-          <button disabled={busy} onClick={() => decide(false)} className="flex-1 rounded-lg border border-border bg-secondary px-4 py-2.5 text-sm text-secondary-foreground disabled:opacity-50">Recusar</button>
-          <button disabled={busy} onClick={() => decide(true)} className="flex-1 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">Permitir</button>
+          <Button variant="secondary" disabled={busy} onClick={() => decide(false)} className="flex-1">Recusar</Button>
+          <Button disabled={busy} onClick={() => decide(true)} className="flex-1">{busy ? "Aguarde…" : "Permitir"}</Button>
         </div>
       </div>
     </main>

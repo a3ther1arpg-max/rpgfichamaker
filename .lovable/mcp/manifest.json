@@ -13,7 +13,7 @@
   "mcp": {
     "server": {
       "name": "vozes-do-projeto",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "title": "Vozes Do Projeto"
     },
     "tools": [
