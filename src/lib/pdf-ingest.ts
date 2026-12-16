@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { OCR_MAX_PAGES, chunkPages, isScanned, type Chunk, type PdfPage } from "./chunking";
-import { ingestChunks, ocrBatch, startIngest } from "./documents.functions";
+import { ingestChunks, ocrBatch, ocrCapabilities, ocrImageBatch, startIngest } from "./documents.functions";
 
 /**
  * Processamento de PDFs no navegador: extrai o texto com pdf.js (em um worker),
@@ -109,13 +109,45 @@ export async function pumpEmbeddingQueue() {
 /** Um PDF lido por vez (livros grandes ocupam muita memória); os demais esperam na fila. */
 let extractionChain: Promise<void> = Promise.resolve();
 
-export function ingestPdf(documentId: string, source: Blob) {
+export function ingestPdf(documentId: string, source: Blob | (() => Promise<Blob>)) {
   if (jobs.has(documentId)) return;
-  setJob(documentId, { phase: "Na fila", progress: 0 });
+  setJob(documentId, { phase: typeof source === "function" ? "Baixando o arquivo" : "Na fila", progress: 0 });
   extractionChain = extractionChain.then(() => runIngest(documentId, source)).catch(() => {});
 }
 
-async function runIngest(documentId: string, source: Blob) {
+/** Página digitalizada → JPEG em base64 (sem o prefixo data:). Largura máx. ~1400 px. */
+async function renderPageJpeg(pdf: { getPage: (n: number) => Promise<PdfPageProxyLike> }, n: number): Promise<string> {
+  const page = await pdf.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(2, 1400 / base.width);
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext("2d")!;
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  page.cleanup();
+  const data = canvas.toDataURL("image/jpeg", 0.72).split(",")[1] ?? "";
+  canvas.width = canvas.height = 0;
+  return data;
+}
+type PdfPageProxyLike = {
+  getViewport: (o: { scale: number }) => { width: number; height: number };
+  render: (o: { canvasContext: CanvasRenderingContext2D; viewport: unknown; canvas: HTMLCanvasElement }) => { promise: Promise<void> };
+  cleanup: () => void;
+};
+
+async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)) {
+  let source: Blob;
+  try {
+    source = typeof input === "function" ? await input() : input;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Não foi possível baixar o arquivo.";
+    await supabase.from("documents").update({ status: "error", error: `${message} Envie o PDF novamente.` }).eq("id", documentId);
+    jobs.delete(documentId);
+    emit();
+    return;
+  }
   setJob(documentId, { phase: "Lendo o PDF", progress: 1 });
 
   let lastDbUpdate = 0;
@@ -199,39 +231,71 @@ async function runIngest(documentId: string, source: Blob) {
 
     // OCR das páginas digitalizadas
     const toOcr = scanned.slice(0, OCR_MAX_PAGES);
+    let ocrFailed = 0;
+    let ocrSkipped = false;
     if (toOcr.length > 0) {
       ocrTotal = toOcr.length;
+      const caps = await ocrCapabilities().catch(() => ({ pdf: false, images: false }));
       reportProgress(progressNow(), `Transcrevendo ${toOcr.length} página(s) digitalizada(s)`);
-      const { PDFDocument } = await import("pdf-lib");
-      const original = await PDFDocument.load(await source.arrayBuffer(), { ignoreEncryption: true });
       const groups: number[][] = [];
       for (let i = 0; i < toOcr.length; i += OCR_GROUP) groups.push(toOcr.slice(i, i + OCR_GROUP));
 
-      await pool(groups, OCR_CONCURRENCY, async (group) => {
-        const doc = await PDFDocument.create();
-        const copied = await doc.copyPages(original, group.map((p) => p - 1));
-        copied.forEach((p) => doc.addPage(p));
-        const pdfBase64 = await toBase64(await doc.save());
-        const { pages } = await withRetry(() => ocrBatch({ data: { documentId, pages: group, pdfBase64 } }));
+      // Uma página com problema não derruba o livro: conta a falha e segue.
+      const handle = async (group: number[], run: () => Promise<{ pages: PdfPage[] }>) => {
+        try {
+          const { pages } = await withRetry(run);
+          const chunks = chunkPages(pages, chunkIndex);
+          chunkIndex += chunks.length;
+          await sendChunks(chunks);
+        } catch {
+          ocrFailed += group.length;
+        }
         ocrDone += group.length;
-        const chunks = chunkPages(pages, chunkIndex);
-        chunkIndex += chunks.length;
-        await sendChunks(chunks);
         reportProgress(progressNow(), `Transcrevendo páginas digitalizadas (${ocrDone}/${ocrTotal})`);
-      });
+      };
+
+      if (caps.pdf) {
+        const { PDFDocument } = await import("pdf-lib");
+        const original = await PDFDocument.load(await source.arrayBuffer(), { ignoreEncryption: true });
+        await pool(groups, OCR_CONCURRENCY, async (group) => {
+          const doc = await PDFDocument.create();
+          const copied = await doc.copyPages(original, group.map((p) => p - 1));
+          copied.forEach((p) => doc.addPage(p));
+          const pdfBase64 = await toBase64(await doc.save());
+          await handle(group, () => ocrBatch({ data: { documentId, pages: group, pdfBase64 } }));
+        });
+      } else if (caps.images) {
+        // Sem modelo que leia PDF: renderiza as páginas como imagens e usa a IA de visão da NVIDIA.
+        const pdfImg = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) }).promise;
+        await pool(groups, 2, async (group) => {
+          const images: { page: number; base64: string }[] = [];
+          for (const n of group) images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
+          await handle(group, () => ocrImageBatch({ data: { documentId, images } }));
+        });
+        await pdfImg.cleanup();
+        void pdfImg.loadingTask.destroy();
+      } else {
+        ocrSkipped = true;
+      }
     }
 
     reportProgress(progressNow(), "Salvando trechos");
     await Promise.all(pending);
 
     if (chunkIndex === 0) {
-      throw new Error("Não foi possível extrair texto deste PDF, nem com OCR. Verifique se o arquivo não está protegido ou corrompido.");
+      throw new Error(
+        ocrSkipped
+          ? "Este PDF é todo digitalizado e não há IA de leitura de imagens configurada (NVIDIA_API_KEY ou GEMINI_API_KEY)."
+          : "Não foi possível extrair texto deste PDF, nem com OCR. Verifique se o arquivo não está protegido ou corrompido.",
+      );
     }
 
-    const note =
-      scanned.length > OCR_MAX_PAGES
-        ? `Apenas as primeiras ${OCR_MAX_PAGES} de ${scanned.length} páginas digitalizadas foram transcritas.`
-        : null;
+    const notes = [
+      scanned.length > OCR_MAX_PAGES && `Apenas as primeiras ${OCR_MAX_PAGES} de ${scanned.length} páginas digitalizadas foram transcritas.`,
+      ocrSkipped && `${scanned.length} página(s) digitalizada(s) não foram lidas: configure NVIDIA_API_KEY ou GEMINI_API_KEY e clique em Reprocessar.`,
+      ocrFailed > 0 && `${ocrFailed} página(s) digitalizada(s) não puderam ser lidas.`,
+    ].filter(Boolean);
+    const note = notes.length ? notes.join(" ") : null;
     await supabase
       .from("documents")
       .update({ extracted: true, progress: 40, page_count: numPages, error: note })

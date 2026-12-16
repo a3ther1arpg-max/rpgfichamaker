@@ -127,7 +127,7 @@ export const Route = createFileRoute("/api/chat")({
                 const { textSearchChunks } = await import("@/lib/chat-tools.server");
                 let data: { document_id: string; title: string; page: number | null; content: string; similarity: number }[] | null = null;
                 try {
-                  const [embedding] = await embedTexts([query]);
+                  const [embedding] = await embedTexts([query], "query");
                   const res = await supabaseAdmin.rpc("match_chunks", {
                     query_embedding: JSON.stringify(embedding),
                     match_count: 6,

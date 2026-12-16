@@ -223,19 +223,12 @@ function BibliotecaPage() {
     }
   }
 
-  async function reprocess(id: string) {
-    let data: Blob | null = null;
-    try {
+  function reprocess(id: string) {
+    // O andamento aparece na hora ("Baixando o arquivo"); o download e a leitura seguem na fila.
+    ingestPdf(id, async () => {
       const { urls } = await openDoc({ data: { id } });
-      data = await fetchDocument(urls);
-    } catch {
-      data = null;
-    }
-    if (!data) {
-      await supabase.from("documents").update({ status: "error", error: "Arquivo não encontrado. Envie o PDF novamente." }).eq("id", id);
-      return;
-    }
-    void ingestPdf(id, data);
+      return fetchDocument(urls);
+    });
   }
 
   async function remove(id: string) {
@@ -278,20 +271,20 @@ function BibliotecaPage() {
                 {!mineDoc && doc.user_id === userId ? " · seu" : ""}
               </p>
             </div>
-            {doc.status === "ready" && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">Pronto</span>}
-            {doc.status === "processing" && (
+            {doc.status === "ready" && !active && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">Pronto</span>}
+            {(doc.status === "processing" || active) && (
               <span className="flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[10px] text-muted-foreground">
                 <Loader2 className="size-3 animate-spin" /> {progress}%
               </span>
             )}
-            {doc.status === "error" && (
+            {doc.status === "error" && !active && (
               <span className="flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">
                 <AlertCircle className="size-3" /> Erro
               </span>
             )}
           </div>
 
-          {doc.status === "processing" && (
+          {(doc.status === "processing" || active) && (
             <div className="mt-3">
               <div className="h-1 overflow-hidden rounded-full bg-white/5">
                 <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
@@ -301,7 +294,7 @@ function BibliotecaPage() {
               </p>
             </div>
           )}
-          {doc.error && <p className={`mt-2 text-[11px] ${doc.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>{doc.error}</p>}
+          {doc.error && !active && <p className={`mt-2 text-[11px] ${doc.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>{doc.error}</p>}
 
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
             {mineDoc && doc.status !== "error" ? (
@@ -321,7 +314,7 @@ function BibliotecaPage() {
               )
             )}
             <span className="flex-1" />
-            {mineDoc && (doc.status === "error" || stalled) && (
+            {mineDoc && !active && (doc.status === "error" || stalled) && (
               <button onClick={() => reprocess(doc.id)} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-foreground hover:bg-white/5">
                 <RotateCw className="size-3.5" /> {stalled ? "Retomar" : "Reprocessar"}
               </button>

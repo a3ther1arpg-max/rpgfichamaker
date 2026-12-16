@@ -102,7 +102,7 @@ export const importSheet = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { streamText } = await import("ai");
-    const { createGatewayProvider, createPdfModel, CHAT_MODEL } = await import("./gateway.server");
+    const { createGatewayProvider, createPdfModel, hasPdfModel, CHAT_MODEL } = await import("./gateway.server");
     const { normalizeSheet, validateSheet } = await import("./sheets");
 
     const save = async (sheet: Sheet, issues: Issue[]) => {
@@ -157,12 +157,15 @@ export const importSheet = createServerFn({ method: "POST" })
     const content: ({ type: "text"; text: string } | { type: "file"; data: Uint8Array; mediaType: string })[] = [
       { type: "text", text: `${PROMPT}\n\nCONTEÚDO DA FICHA:\n${text.slice(0, 150000) || "(veja o PDF anexo)"}` },
     ];
-    if (data.pdfBase64) {
+    if (data.pdfBase64 && hasPdfModel()) {
       content.push({ type: "file", data: Uint8Array.from(Buffer.from(data.pdfBase64, "base64")), mediaType: "application/pdf" });
     }
 
     // PDF precisa de um modelo que leia arquivos; texto/página da web vai para a IA principal.
-    const model = data.pdfBase64 ? createPdfModel() : createGatewayProvider()(CHAT_MODEL);
+    // PDF direto só com Gemini/Lovable; sem eles, a IA principal lê o texto extraído no navegador.
+    const usePdf = !!data.pdfBase64 && hasPdfModel();
+    if (data.pdfBase64 && !usePdf && !text.trim()) throw new Error("Não consegui ler texto desse PDF (parece digitalizado). Tente o link ou um JSON da ficha.");
+    const model = usePdf ? createPdfModel() : createGatewayProvider()(CHAT_MODEL);
     const result = streamText({ model, maxRetries: 1, messages: [{ role: "user", content }] });
     const raw = await result.text;
     const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);

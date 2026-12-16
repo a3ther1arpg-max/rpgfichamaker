@@ -67,6 +67,20 @@ export const Route = createFileRoute("/api/public/embed-queue")({
         if (touched.size > 0) {
           await supabaseAdmin.rpc("refresh_document_progress", { doc_ids: [...touched] });
         }
+        // Indexação indisponível (sem chave, modelo errado...): o livro fica pronto mesmo assim.
+        // A IA usa busca por palavras nos trechos; a fila tenta os vetores de novo depois.
+        if (failure && touched.size > 0) {
+          await supabaseAdmin
+            .from("documents")
+            .update({
+              status: "ready",
+              progress: 100,
+              error: `Busca por significado indisponível agora (${failure.slice(0, 160)}). A IA usa busca por palavras neste livro.`,
+            })
+            .in("id", [...touched])
+            .eq("status", "processing")
+            .eq("extracted", true);
+        }
         const { count } = await supabaseAdmin
           .from("document_chunks")
           .select("id", { count: "exact", head: true })

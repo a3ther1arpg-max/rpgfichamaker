@@ -6,7 +6,12 @@ const GATEWAY_BASE_URL = "https://ai.gateway.lovable.dev/v1";
 
 export const CHAT_MODEL = "google/gemini-3.8-flash";
 export const EMBEDDING_MODEL = "google/gemini-embedding-2";
-export const EMBEDDING_DIMENSIONS = 1536;
+/** Tamanho dos vetores (coluna document_chunks.embedding é vector(1024); ver supabase/embeddings-1024.sql). */
+export const EMBEDDING_DIMENSIONS = 1024;
+/** Modelo de embeddings da NVIDIA (troque com NVIDIA_EMBED_MODEL). Precisa aceitar "dimensions" = 1024. */
+export const NVIDIA_EMBED_DEFAULT = "nvidia/llama-3.2-nv-embedqa-1b-v2";
+/** Modelo da NVIDIA que lê imagens, usado no OCR de páginas digitalizadas (troque com NVIDIA_VISION_MODEL). */
+export const NVIDIA_VISION_DEFAULT = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
 function createRunIdFetch(initialRunId?: string) {
   let runId = initialRunId?.trim() || undefined;
@@ -95,6 +100,47 @@ export function createPdfModel() {
 }
 
 export class RateLimitError extends Error {}
+/** Nenhum provedor de embeddings configurado. */
+export class EmbeddingUnavailableError extends Error {}
+
+/** Há modelo que lê PDF direto (Gemini ou gateway do Lovable)? */
+export function hasPdfModel() {
+  return !!process.env["GEMINI_API_KEY"] || !!process.env["LOVABLE_API_KEY"];
+}
+
+/** Modelo de visão da NVIDIA (lê imagens), ou null sem NVIDIA_API_KEY. */
+export function createVisionModel() {
+  const apiKey = process.env["NVIDIA_API_KEY"];
+  if (!apiKey) return null;
+  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey });
+  return nvidia(process.env["NVIDIA_VISION_MODEL"]?.trim() || NVIDIA_VISION_DEFAULT);
+}
+
+async function embedViaNvidia(texts: string[], key: string, kind: "passage" | "query"): Promise<number[][]> {
+  const response = await fetch("https://integrate.api.nvidia.com/v1/embeddings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, Accept: "application/json" },
+    body: JSON.stringify({
+      model: process.env["NVIDIA_EMBED_MODEL"]?.trim() || NVIDIA_EMBED_DEFAULT,
+      input: texts,
+      input_type: kind,
+      encoding_format: "float",
+      truncate: "END",
+      dimensions: EMBEDDING_DIMENSIONS,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    const msg = `NVIDIA embeddings (${response.status}): ${body.slice(0, 200)}`;
+    throw response.status === 429 ? new RateLimitError(msg) : new Error(msg);
+  }
+  const json = (await response.json()) as { data: { index: number; embedding: number[] }[] };
+  const vectors = json.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+  if (vectors[0] && vectors[0].length !== EMBEDDING_DIMENSIONS) {
+    throw new Error(`O modelo de embeddings da NVIDIA devolveu ${vectors[0].length} dimensões; o banco espera ${EMBEDDING_DIMENSIONS}. Use um modelo que aceite "dimensions" (NVIDIA_EMBED_MODEL).`);
+  }
+  return vectors;
+}
 
 /** Mensagem curta e legível de um erro da IA (status HTTP + resposta do provedor), sem dados sensíveis. */
 export function describeAiError(error: unknown): string {
@@ -165,8 +211,13 @@ async function embedViaGateway(texts: string[]): Promise<number[][]> {
  * Gera embeddings. Usa a chave Gemini do usuário primeiro (mesmo modelo/espaço vetorial)
  * e o gateway como reserva. Lança RateLimitError se ambos estiverem limitados.
  */
-export async function embedTexts(texts: string[]): Promise<number[][]> {
+export async function embedTexts(texts: string[], kind: "passage" | "query" = "passage"): Promise<number[][]> {
+  // Um provedor só, sempre o mesmo: vetores de modelos diferentes não se comparam.
+  // NVIDIA primeiro (se houver chave); depois Gemini; depois o gateway do Lovable.
+  const nvidiaKey = process.env["NVIDIA_API_KEY"];
+  if (nvidiaKey) return embedViaNvidia(texts, nvidiaKey, kind);
   const geminiKey = process.env["GEMINI_API_KEY"];
+  if (!geminiKey && !process.env["LOVABLE_API_KEY"]) throw new EmbeddingUnavailableError("Nenhuma IA de embeddings configurada (NVIDIA_API_KEY ou GEMINI_API_KEY).");
   if (geminiKey) {
     // Sem gateway do Lovable não há reserva: o erro do Gemini (ex.: RateLimitError) sobe direto.
     if (!process.env["LOVABLE_API_KEY"]) return embedViaGemini(texts, geminiKey);

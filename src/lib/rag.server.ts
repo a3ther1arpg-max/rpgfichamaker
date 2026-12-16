@@ -49,3 +49,36 @@ export async function ocrSmallPdf(bytes: Uint8Array, pageNumbers: number[]): Pro
   }
   return out;
 }
+
+/**
+ * OCR por imagem (modelo de visão da NVIDIA): cada página digitalizada chega como JPEG em base64.
+ * Usado quando não há Gemini/Lovable para ler o PDF direto.
+ */
+export async function ocrImages(images: { page: number; base64: string }[]): Promise<PdfPage[]> {
+  const { streamText } = await import("ai");
+  const { createVisionModel } = await import("./gateway.server");
+  const model = createVisionModel();
+  if (!model) throw new Error("OCR de páginas digitalizadas precisa da NVIDIA_API_KEY (ou GEMINI_API_KEY).");
+  const out: PdfPage[] = [];
+  for (const img of images) {
+    const result = streamText({
+      model,
+      maxRetries: 1,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Esta imagem é uma página digitalizada de um livro de RPG. Transcreva TODO o texto fielmente, em português, na ordem de leitura (colunas da esquerda para a direita), preservando tabelas como texto. Responda só com a transcrição, sem comentários.",
+            },
+            { type: "image", image: img.base64, mediaType: "image/jpeg" },
+          ],
+        },
+      ],
+    });
+    const text = (await result.text).trim();
+    if (text) out.push({ page: img.page, text });
+  }
+  return out;
+}

@@ -214,13 +214,17 @@ export const Route = createFileRoute("/api/combat")({
             description: "Busca trechos nos livros/PDFs do usuário (ficha de ameaças, regras).",
             inputSchema: z.object({ query: z.string() }),
             execute: async ({ query }) => {
-              const [embedding] = await embedTexts([query]);
-              const { data, error } = await supabaseAdmin.rpc("match_chunks", {
-                query_embedding: JSON.stringify(embedding),
-                match_count: 6,
-                p_user_id: userId,
-              });
-              if (error) return { results: [], note: error.message };
+              let data: { title: string; page: number | null; content: string }[] | null = null;
+              try {
+                const [embedding] = await embedTexts([query], "query");
+                const res = await supabaseAdmin.rpc("match_chunks", { query_embedding: JSON.stringify(embedding), match_count: 6, p_user_id: userId });
+                if (res.error) throw new Error(res.error.message);
+                data = res.data;
+              } catch {
+                // Sem embeddings: busca por palavras nos trechos dos livros
+                const { textSearchChunks } = await import("@/lib/chat-tools.server");
+                data = await textSearchChunks(supabaseAdmin, userId, query);
+              }
               return {
                 results: (data ?? []).map((r: { title: string; page: number | null; content: string }) => ({
                   source: `${r.title}${r.page ? ` — p. ${r.page}` : ""}`,

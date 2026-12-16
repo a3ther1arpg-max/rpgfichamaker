@@ -61,6 +61,31 @@ export const ingestChunks = createServerFn({ method: "POST" })
     return { inserted: rows.length };
   });
 
+/** Que tipo de OCR o servidor consegue fazer: PDF direto (Gemini/Lovable) ou imagens (NVIDIA). */
+export const ocrCapabilities = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const { hasPdfModel } = await import("./gateway.server");
+    return { pdf: hasPdfModel(), images: !!process.env["NVIDIA_API_KEY"] };
+  });
+
+/** OCR de páginas digitalizadas enviadas como imagens JPEG (base64), até 4 por chamada. */
+export const ocrImageBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data) =>
+    z
+      .object({
+        documentId: z.string().uuid(),
+        images: z.array(z.object({ page: z.number().int().positive(), base64: z.string().min(10).max(6_000_000) })).min(1).max(4),
+      })
+      .parse(data),
+  )
+  .handler(async ({ context, data }) => {
+    await assertOwner(context.supabase, data.documentId, context.userId);
+    const { ocrImages } = await import("./rag.server");
+    return { pages: await ocrImages(data.images) };
+  });
+
 /** OCR de um PDF pequeno com poucas páginas digitalizadas (base64). */
 export const ocrBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
