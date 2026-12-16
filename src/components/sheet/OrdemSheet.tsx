@@ -8,9 +8,9 @@ import { rollExpression, rollOrdemTest, type RollResult } from "@/lib/dice";
 
 type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void };
 
-const field =
+export const field =
   "w-full min-w-0 border-b border-white/15 bg-transparent px-0.5 py-1 text-sm text-foreground transition-colors placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none";
-const label = "text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground";
+export const label = "text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground";
 
 // ---------------- Perícias ----------------
 
@@ -205,7 +205,7 @@ function ResourceBar({
 }
 
 /** Card compacto que expande ao clicar (habilidades, rituais, ataques, itens). */
-function ExpandCard({
+export function ExpandCard({
   title,
   chips,
   children,
@@ -258,10 +258,10 @@ function ExpandCard({
   );
 }
 
-const Prose = ({ text }: { text?: string | undefined }) =>
+export const Prose = ({ text }: { text?: string | undefined }) =>
   text ? <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/85">{text}</p> : <p className="text-sm text-muted-foreground">Sem descrição.</p>;
 
-function TextField({ l, value, onChange, area, type }: { l: string; value?: string | number | undefined; onChange: (v: string) => void; area?: boolean; type?: string }) {
+export function TextField({ l, value, onChange, area, type }: { l: string; value?: string | number | undefined; onChange: (v: string) => void; area?: boolean; type?: string }) {
   return (
     <label className="block min-w-0">
       <span className={label}>{l}</span>
@@ -721,7 +721,7 @@ export function OrdemSheet({ s, set }: Props) {
   );
 }
 
-function AddButton({ onClick, label: text }: { onClick: () => void; label: string }) {
+export function AddButton({ onClick, label: text }: { onClick: () => void; label: string }) {
   return (
     <button
       type="button"

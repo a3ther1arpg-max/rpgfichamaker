@@ -5,7 +5,8 @@ export type SystemId = "ordem" | "t20" | "outro";
 export type SheetKind = "character" | "npc" | "creature";
 
 export type Named = { name: string; description?: string };
-export type Skill = { name: string; attribute?: string; grade?: string; bonus?: number };
+/** bonus = total do teste; other = bônus extras (usado na ficha de T20 para recalcular o total). */
+export type Skill = { name: string; attribute?: string; grade?: string; bonus?: number; other?: number };
 export type Attack = { name: string; test?: string; damage?: string; critical?: string; range?: string };
 export type Ritual = Named & { circle?: number; cost?: string; element?: string };
 export type Item = { name: string; quantity?: number; weight?: number; category?: string; notes?: string };
@@ -38,7 +39,16 @@ export type Sheet = {
   personality?: string | undefined;
   history?: string | undefined;
   notes?: string | undefined;
+  // Extras usados pela ficha de Tormenta20 (opcionais em qualquer sistema)
+  gender?: string | undefined;
+  size?: string | undefined;
+  proficiencies?: string[] | undefined;
+  conditions?: string[] | undefined;
+  partners?: Named[] | undefined;
+  diary?: DiaryEntry[] | undefined;
 };
+
+export type DiaryEntry = { title: string; text?: string; date?: string };
 
 export type Issue = { level: "erro" | "aviso" | "correção"; message: string };
 
@@ -193,7 +203,19 @@ export function normalizeSheet(raw: unknown): Sheet {
     personality: o["personality"] ? String(o["personality"]) : undefined,
     history: o["history"] ? String(o["history"]) : undefined,
     notes: o["notes"] ? String(o["notes"]) : undefined,
+    gender: o["gender"] ? String(o["gender"]) : undefined,
+    size: o["size"] ? String(o["size"]) : undefined,
+    proficiencies: strList(o["proficiencies"]),
+    conditions: strList(o["conditions"]),
+    partners: o["partners"] ? arr<Named>(o["partners"]).filter((s) => s && s.name) : undefined,
+    diary: o["diary"] ? arr<DiaryEntry>(o["diary"]).filter((s) => s && s.title) : undefined,
   };
+}
+
+function strList(v: unknown): string[] | undefined {
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
+  if (typeof v === "string" && v.trim()) return v.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  return undefined;
 }
 
 /** Valores derivados esperados pelas regras do sistema (null quando não aplicável). */

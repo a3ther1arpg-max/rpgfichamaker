@@ -138,7 +138,7 @@ function FichasPage() {
               );
             }
             return (
-              <div key={r.id} className="group flex items-center gap-2 rounded-xl border border-border bg-card pr-2 transition-colors hover:border-primary">
+              <div key={r.id} className="group flex items-center gap-2 rounded-xl border border-border bg-card/70 pr-2 hover-crimson">
               <Link to="/fichas/$id" params={{ id: r.id }} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
                 <ScrollText className="size-6 shrink-0 text-primary" />
                 <div className="min-w-0">
@@ -163,6 +163,13 @@ function FichasPage() {
         </div>
         </section>
         ))}
+        <p className="mt-16 border-t border-border pt-5 text-center text-xs leading-relaxed text-muted-foreground/80">
+          Hoje as fichas completas são de Ordem Paranormal e Tormenta20. Quer outro sistema disponível? Entre em contato com o dono do site pelo{" "}
+          <a href="/#feedback" className="text-primary hover:underline">
+            formulário de feedback
+          </a>
+          .
+        </p>
       </div>
     </div>
   );

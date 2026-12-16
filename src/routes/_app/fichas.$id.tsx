@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { SheetView } from "@/components/SheetView";
 import { OrdemSheet } from "@/components/sheet/OrdemSheet";
+import { T20Sheet } from "@/components/sheet/T20Sheet";
 import { toggleSheetShare } from "@/lib/share.functions";
 import { ATTRS, KIND_LABEL, SYSTEM_LABEL, OP_NEX_VALUES, derivedStats, normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
@@ -257,10 +258,10 @@ function SheetPage() {
         </div>
       </div>
 
-      {isOrdem ? (
-        <div className="mx-auto w-full max-w-[1500px] space-y-4 px-4 py-6">
+      {isOrdem || s.system === "t20" ? (
+        <div className={`mx-auto w-full space-y-4 px-4 py-6 ${isOrdem ? "max-w-[1500px]" : "max-w-[1280px]"}`}>
           {issues.length > 0 && <IssuesPanel issues={issues} />}
-          <OrdemSheet s={s} set={set} />
+          {isOrdem ? <OrdemSheet s={s} set={set} /> : <T20Sheet s={s} set={set} />}
         </div>
       ) : (
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6">

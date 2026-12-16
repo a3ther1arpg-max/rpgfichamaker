@@ -349,24 +349,57 @@ export type Database = {
         }
         Relationships: []
       }
-      threads: {
+      thread_folders: {
         Row: {
           created_at: string
           id: string
-          title: string
-          updated_at: string
+          name: string
           user_id: string
         }
         Insert: {
           created_at?: string
           id?: string
-          title?: string
-          updated_at?: string
+          name: string
           user_id: string
         }
         Update: {
           created_at?: string
           id?: string
+          name?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      threads: {
+        Row: {
+          archived: boolean
+          created_at: string
+          favorite: boolean
+          folder_id: string | null
+          id: string
+          pinned: boolean
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          archived?: boolean
+          created_at?: string
+          favorite?: boolean
+          folder_id?: string | null
+          id?: string
+          pinned?: boolean
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          archived?: boolean
+          created_at?: string
+          favorite?: boolean
+          folder_id?: string | null
+          id?: string
+          pinned?: boolean
           title?: string
           updated_at?: string
           user_id?: string

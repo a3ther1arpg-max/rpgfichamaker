@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { BookOpen, Dices, ScrollText, Swords, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Logo } from "@/components/Logo";
+import { ThreadList } from "@/components/ThreadList";
 import { useSession } from "@/hooks/use-session";
 import { createThread, deleteThread } from "@/lib/threads.functions";
 
@@ -62,17 +63,6 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
   const createThreadFn = useServerFn(createThread);
   const deleteThreadFn = useServerFn(deleteThread);
 
-  const { data: threads = [] } = useQuery({
-    queryKey: ["threads"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("threads")
-        .select("id, title, updated_at")
-        .order("updated_at", { ascending: false });
-      if (error) throw error;
-      return data;
-    },
-  });
 
   async function newThread() {
     const thread = await createThreadFn({ data: {} });
@@ -81,11 +71,6 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
     navigate({ to: "/chat/$threadId", params: { threadId: thread.id } });
   }
 
-  async function removeThread(id: string) {
-    await deleteThreadFn({ data: { threadId: id } });
-    await queryClient.invalidateQueries({ queryKey: ["threads"] });
-    if (params.threadId === id) navigate({ to: "/chat" });
-  }
 
   const navItem =
     "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
@@ -123,39 +108,7 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
         </Link>
       </div>
 
-      <div className="mx-5 mt-5 mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
-        Conversas
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <div className="scrollbar-thin-dark flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
-        {threads.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">Nenhuma conversa ainda.</p>}
-        {threads.map((t) => {
-          const active = params.threadId === t.id;
-          return (
-            <div
-              key={t.id}
-              className={`group relative flex items-center rounded-lg transition-colors hover:bg-accent ${active ? "bg-accent" : ""}`}
-            >
-              {active && <span className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary" />}
-              <Link
-                to="/chat/$threadId"
-                params={{ threadId: t.id }}
-                onClick={onNavigate}
-                className={`min-w-0 flex-1 truncate px-3 py-2 text-sm ${active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"}`}
-              >
-                {t.title}
-              </Link>
-              <button
-                onClick={() => removeThread(t.id)}
-                className="mr-1 p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                aria-label="Excluir conversa"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      <ThreadList activeId={params.threadId} onNavigate={onNavigate} />
 
       <div className="flex items-center gap-3 border-t border-sidebar-border px-4 py-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold uppercase text-foreground">
