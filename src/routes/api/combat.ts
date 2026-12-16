@@ -195,6 +195,16 @@ export const Route = createFileRoute("/api/combat")({
             inputSchema: z.object({ url: z.string() }),
             execute: async ({ url }) => {
               try {
+                // Ameaças oficiais do C.R.I.S.: lidas direto dos dados do site (sem login)
+                const { crisThreatSlug, readCrisThreat } = await import("@/lib/cris-threats.server");
+                if (crisThreatSlug(url)) {
+                  const threat = await readCrisThreat(url).catch(() => null);
+                  if (threat) return { text: threat };
+                  return {
+                    error:
+                      "Essa ameaça não está entre as oficiais do C.R.I.S. (ameaças criadas por usuários exigem login). Peça ao usuário as estatísticas ou use search_documents/search_web.",
+                  };
+                }
                 const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 FichaMaker" } });
                 if (!res.ok) return { error: `HTTP ${res.status}` };
                 const text = htmlToText(await res.text());
