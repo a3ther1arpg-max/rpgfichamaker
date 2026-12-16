@@ -1,7 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
 import { Dices } from "lucide-react";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
 
@@ -17,6 +16,25 @@ export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>): { next?: string | undefined } => ({ next: s['next'] === undefined ? undefined : oauthReturnPath(s['next']) }),
   component: AuthPage,
 });
+
+function authErrorMessage(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  switch (code) {
+    case "invalid_credentials":
+      return "E-mail ou senha incorretos.";
+    case "email_not_confirmed":
+      return "Confirme seu e-mail antes de entrar. Procure o link na caixa de entrada (ou no spam).";
+    case "user_already_exists":
+    case "email_exists":
+      return "Já existe uma conta com este e-mail. Tente entrar.";
+    case "weak_password":
+      return "Senha fraca. Use pelo menos 6 caracteres.";
+    case "over_email_send_rate_limit":
+    case "over_request_rate_limit":
+      return "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
+  }
+  return err instanceof Error && err.message ? err.message : "Algo deu errado. Tente novamente.";
+}
 
 function AuthPage() {
   const navigate = useNavigate();
@@ -45,11 +63,18 @@ function AuthPage() {
     return () => sub.subscription.unsubscribe();
   }, [navigate]);
 
+  const [unconfirmed, setUnconfirmed] = useState(false);
+
+  function confirmRedirect() {
+    return new URL(next === "/" ? "/auth" : `/auth?next=${encodeURIComponent(next)}`, window.location.origin).href;
+  }
+
   async function handleEmail(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     setMessage(null);
+    setUnconfirmed(false);
     try {
       if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -58,24 +83,30 @@ function AuthPage() {
         const { error } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: new URL(next === "/" ? "/" : `/auth?next=${encodeURIComponent(next)}`, window.location.origin).href },
+          options: { emailRedirectTo: confirmRedirect() },
         });
         if (error) throw error;
-        setMessage("Conta criada! Confira seu e-mail para confirmar o cadastro.");
+        setMessage("Conta criada! Abra o link que enviamos para o seu e-mail para confirmar o cadastro.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Algo deu errado. Tente novamente.");
+      const code = (err as { code?: string }).code;
+      if (code === "email_not_confirmed") setUnconfirmed(true);
+      setError(authErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleGoogle() {
+  async function resendConfirmation() {
+    setLoading(true);
     setError(null);
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: `${window.location.origin}/auth`,
-    });
-    if (result.error) setError("Não foi possível entrar com o Google. Tente novamente.");
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: confirmRedirect() } });
+    setLoading(false);
+    if (error) setError(authErrorMessage(error));
+    else {
+      setUnconfirmed(false);
+      setMessage("Enviamos um novo link de confirmação para o seu e-mail.");
+    }
   }
 
   return (
@@ -92,25 +123,9 @@ function AuthPage() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-6 shadow-2xl">
-          <button
-            type="button"
-            onClick={handleGoogle}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-secondary px-4 py-2.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent"
-          >
-            <svg className="size-4" viewBox="0 0 24 24">
-              <path
-                fill="currentColor"
-                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-              />
-            </svg>
-            Continuar com Google
-          </button>
-
-          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            ou com e-mail
-            <div className="h-px flex-1 bg-border" />
-          </div>
+          <h2 className="mb-4 text-center text-sm font-medium text-muted-foreground">
+            {mode === "login" ? "Entre com seu e-mail e senha" : "Crie sua conta com e-mail e senha"}
+          </h2>
 
           <form onSubmit={handleEmail} className="space-y-3">
             <input
@@ -131,6 +146,16 @@ function AuthPage() {
               className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
             {error && <p className="text-sm text-destructive">{error}</p>}
+            {unconfirmed && (
+              <button
+                type="button"
+                onClick={resendConfirmation}
+                disabled={loading}
+                className="text-sm text-primary underline-offset-4 hover:underline disabled:opacity-50"
+              >
+                Reenviar e-mail de confirmação
+              </button>
+            )}
             {message && <p className="text-sm text-primary">{message}</p>}
             <button
               type="submit"
@@ -147,6 +172,7 @@ function AuthPage() {
               setMode(mode === "login" ? "signup" : "login");
               setError(null);
               setMessage(null);
+              setUnconfirmed(false);
             }}
             className="mt-4 w-full text-center text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
