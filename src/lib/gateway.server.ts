@@ -27,8 +27,29 @@ function createRunIdFetch(initialRunId?: string) {
 const NO_AI_KEY_MESSAGE =
   "IA não configurada: defina NVIDIA_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.";
 
-/** Modelo da NVIDIA usado no chat e no combate (pode trocar com a variável NVIDIA_MODEL). */
+/** Modelo da NVIDIA usado no chat e no combate quando nenhum NVIDIA_MODEL é definido. */
 export const NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3";
+
+/**
+ * Nomes dos modelos da NVIDIA, em ordem de preferência: NVIDIA_MODEL, NVIDIA_MODEL2, NVIDIA_MODEL3...
+ * (até 9). Sem nenhum definido, usa o padrão.
+ */
+export function nvidiaModelIds(): string[] {
+  const ids: string[] = [];
+  for (let i = 1; i <= 9; i++) {
+    const id = process.env[i === 1 ? "NVIDIA_MODEL" : `NVIDIA_MODEL${i}`]?.trim();
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids.length > 0 ? ids : [NVIDIA_DEFAULT_MODEL];
+}
+
+/** Modelos de chat da NVIDIA (um por nome em nvidiaModelIds), ou [] sem NVIDIA_API_KEY. */
+export function nvidiaModels() {
+  const apiKey = process.env["NVIDIA_API_KEY"];
+  if (!apiKey) return [];
+  const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey });
+  return nvidiaModelIds().map((id) => ({ id, model: nvidia(id) }));
+}
 
 /**
  * Provider de chat. Ordem: Lovable AI Gateway (LOVABLE_API_KEY) → NVIDIA (NVIDIA_API_KEY;
@@ -38,11 +59,9 @@ export const NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3";
 export function createGatewayProvider(initialRunId?: string) {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) {
-    const nvidiaKey = process.env["NVIDIA_API_KEY"];
-    if (nvidiaKey) {
-      const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey: nvidiaKey });
-      const model = process.env["NVIDIA_MODEL"]?.trim() || NVIDIA_DEFAULT_MODEL;
-      const provider = (_modelId: string) => nvidia(model);
+    const [first] = nvidiaModels();
+    if (first) {
+      const provider = (_modelId: string) => first.model;
       return Object.assign(provider, { getRunId: () => undefined as string | undefined });
     }
     const geminiKey = process.env["GEMINI_API_KEY"];
@@ -76,6 +95,25 @@ export function createPdfModel() {
 }
 
 export class RateLimitError extends Error {}
+
+/** Mensagem curta e legível de um erro da IA (status HTTP + resposta do provedor), sem dados sensíveis. */
+export function describeAiError(error: unknown): string {
+  const e = error as { statusCode?: number; responseBody?: string; message?: string; cause?: unknown } | null;
+  if (!e) return "erro desconhecido";
+  let detail = "";
+  if (typeof e.responseBody === "string" && e.responseBody) {
+    try {
+      const body = JSON.parse(e.responseBody) as { detail?: unknown; error?: { message?: unknown } | string; message?: unknown };
+      const inner = typeof body.error === "string" ? body.error : body.error?.message;
+      detail = String(inner ?? body.detail ?? body.message ?? e.responseBody);
+    } catch {
+      detail = e.responseBody;
+    }
+  }
+  const text = detail || e.message || String(error);
+  const status = e.statusCode ? `HTTP ${e.statusCode}: ` : "";
+  return `${status}${text}`.replace(/\s+/g, " ").slice(0, 300);
+}
 
 /** Mesmo modelo (gemini-embedding-2, 1536 dim) direto na API do Google com a chave do usuário. */
 async function embedViaGemini(texts: string[], key: string): Promise<number[][]> {

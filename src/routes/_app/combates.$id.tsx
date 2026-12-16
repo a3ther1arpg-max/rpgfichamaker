@@ -450,7 +450,7 @@ function CombatPage() {
             {status === "submitted" && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin text-primary" /> O mestre está pensando...</div>
             )}
-            {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message && error.message.length < 200 ? error.message : "Falha na narração. Envie de novo."}</div>}
+            {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message ? error.message.slice(0, 600) : "Falha na narração. Envie de novo."}</div>}
             <div ref={bottom} />
           </div>
         </div>

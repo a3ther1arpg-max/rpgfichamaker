@@ -177,7 +177,7 @@ export const Route = createFileRoute("/api/combat")({
         };
         const poolSchema = z.number().optional();
 
-        const { createGatewayProvider, embedTexts, CHAT_MODEL } = await import("@/lib/gateway.server");
+        const { createGatewayProvider, embedTexts, describeAiError, CHAT_MODEL } = await import("@/lib/gateway.server");
         const { searchWeb } = await import("@/lib/websearch.server");
         const gateway = createGatewayProvider();
         const modelMessages = historyMessages.length ? historyMessages : await convertToModelMessages(messages);
@@ -364,14 +364,17 @@ export const Route = createFileRoute("/api/combat")({
           execute: async ({ writer }) => {
             // Erros do modelo chegam como chunk "error" (não exceção). Se a chave Gemini falhar
             // antes de produzir conteúdo, troca para o gateway sem o usuário perceber.
+            const failures: string[] = [];
+            let currentLabel = "";
             const run = async (model: Parameters<typeof makeStream>[0], canFallback: boolean) => {
               const pending: { type: string }[] = [];
               let content = false;
-              for await (const chunk of makeStream(model).toUIMessageStream()) {
+              for await (const chunk of makeStream(model).toUIMessageStream({ onError: describeAiError })) {
                 const c = chunk as { type: string; errorText?: string };
                 if (!content) {
                   if (c.type === "error" && canFallback) {
-                    console.error("Gemini falhou no combate, usando gateway:", c.errorText);
+                    failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
+                    console.error(`${currentLabel} falhou (combate):`, c.errorText);
                     return false;
                   }
                   if (c.type === "start" || c.type === "start-step") {
@@ -386,31 +389,31 @@ export const Route = createFileRoute("/api/combat")({
               if (!content) for (const p of pending) writer.write(p as never);
               return true;
             };
-            // Ordem: IA do Lovable primeiro; Gemini e Kimi como reserva.
-            try {
-              if (await run(gateway(CHAT_MODEL), true)) return;
-            } catch (error) {
-              console.error("Gateway falhou no combate:", error);
+            // Ordem: IA principal (Lovable, NVIDIA ou Gemini), depois Gemini e os outros modelos da NVIDIA.
+            const { nvidiaModels } = await import("@/lib/gateway.server");
+            const nvidia = nvidiaModels();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const candidates: { label: string; model: any }[] = [
+              { label: process.env["LOVABLE_API_KEY"] ? "Lovable" : nvidia[0] ? nvidia[0].id : "Gemini", model: gateway(CHAT_MODEL) },
+            ];
+            if (geminiModel && (process.env["LOVABLE_API_KEY"] || nvidia.length > 0)) candidates.push({ label: "Gemini", model: geminiModel });
+            for (const m of process.env["LOVABLE_API_KEY"] ? nvidia : nvidia.slice(1)) candidates.push({ label: m.id, model: m.model });
+            for (const c of candidates) {
+              currentLabel = c.label;
+              try {
+                if (await run(c.model, true)) return;
+              } catch (error) {
+                failures.push(`${c.label}: ${describeAiError(error)}`);
+                console.error(`${c.label} falhou (combate):`, error);
+              }
             }
-            try {
-              if (geminiModel && (await run(geminiModel, true))) return;
-            } catch (error) {
-              console.error("Gemini falhou no combate:", error);
-            }
-            const { createKimiModel } = await import("@/lib/kimi.server");
-            const kimi = createKimiModel();
-            try {
-              if (kimi && (await run(kimi, true))) return;
-            } catch (error) {
-              console.error("Kimi falhou no combate:", error);
-            }
-            await run(gateway(CHAT_MODEL), false);
+            writer.write({ type: "error", errorText: `Nenhuma IA respondeu. ${failures.join(" | ")}`.slice(0, 600) } as never);
           },
           onError: (error) => {
             const msg = error instanceof Error ? error.message : String(error);
-            if (/quota|429|rate/i.test(msg)) return "A IA atingiu o limite de uso (sua chave Gemini e os créditos acabaram). Tente mais tarde.";
-            if (/402|credit|payment/i.test(msg)) return "Sem créditos de IA no momento. Tente mais tarde.";
-            return "Falha na narração. Envie de novo.";
+            if (/^Nenhuma IA respondeu/.test(msg)) return msg;
+            if (/quota|429|rate/i.test(msg)) return `A IA atingiu o limite de uso. Tente de novo em alguns minutos. (${msg.slice(0, 200)})`;
+            return `Falha ao responder: ${msg.slice(0, 300)}`;
           },
           onFinish: async ({ responseMessage }) => {
             await saving;

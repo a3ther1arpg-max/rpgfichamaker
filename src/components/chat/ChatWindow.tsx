@@ -163,6 +163,7 @@ export function ChatWindow({
           {error && (
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
               Algo deu errado ao gerar a resposta. Tente enviar novamente.
+              {error.message && <span className="mt-1 block text-xs opacity-80">{error.message.slice(0, 600)}</span>}
             </div>
           )}
           <div ref={bottomRef} />
