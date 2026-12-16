@@ -3,14 +3,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ReactMarkdown from "react-markdown";
-import { Copy, Dices, Loader2, Lock, Minus, Plus, Skull, Swords, Users } from "lucide-react";
+import { Copy, Dices, Loader2, Lock, Plus, Swords, Users } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
 import { pickRoomSheet, startRoom } from "@/lib/combat-room.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "@/components/chat/ChatComposer";
-import { SIDE_LABEL, combatantFromSheet, currentCombatant, normalizeSheet, normalizeState, turnOrder, type CombatState, type Pool } from "@/lib/combat";
+import { MySheetPanel, TurnTracker } from "@/components/combat/CombatPanels";
+import { SIDE_LABEL, combatantFromSheet, currentCombatant, normalizeSheet, normalizeState, type CombatState } from "@/lib/combat";
 
 export const Route = createFileRoute("/_app/combates/$id")({
   ssr: false,
@@ -83,7 +84,7 @@ function ToolPart({ part }: { part: Record<string, unknown> }) {
   if (name === "roll_dice" && done) {
     const o = part["output"] as { label?: string; expression?: string; total?: number; detail?: string; error?: string };
     return (
-      <div className="my-1 inline-flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs text-foreground">
+      <div className="my-1 mr-2 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/[0.08] px-3 py-1 text-xs text-foreground animate-rise">
         <Dices className="size-3.5 text-primary" />
         {o.label && <span className="text-muted-foreground">{o.label}:</span>}
         <span>{o.expression}</span>=<b className="text-sm text-primary">{o.total ?? o.error}</b>
@@ -95,83 +96,6 @@ function ToolPart({ part }: { part: Record<string, unknown> }) {
     <div className="my-1 flex items-center gap-2 text-xs text-muted-foreground">
       {done ? <Swords className="size-3 text-primary" /> : <Loader2 className="size-3 animate-spin text-primary" />}
       {TOOL_LABEL[name] ?? name}
-    </div>
-  );
-}
-
-function Bar({ label, pool, color }: { label: string; pool?: Pool | undefined; color: string }) {
-  if (!pool) return null;
-  const pct = pool.max ? Math.max(0, Math.min(100, (pool.current / pool.max) * 100)) : 0;
-  return (
-    <div className="flex items-center gap-2 text-[11px]">
-      <span className="w-8 text-muted-foreground">{label}</span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded bg-secondary">
-        <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
-      </div>
-      <span className="w-12 text-right tabular-nums text-foreground">{pool.current}/{pool.max}</span>
-    </div>
-  );
-}
-
-function Panel({ combatId, state }: { combatId: string; state: CombatState }) {
-  const order = turnOrder(state);
-  const cur = currentCombatant(state);
-
-  async function adjust(id: string, delta: number) {
-    const next = structuredClone(state);
-    const c = next.combatants.find((x) => x.id === id);
-    if (!c) return;
-    c.pv.current = Math.max(0, Math.min(c.pv.max, c.pv.current + delta));
-    await supabase.from("combats").update({ state: next as never }).eq("id", combatId);
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-semibold text-foreground">Iniciativa</h2>
-        <span className="text-xs text-muted-foreground">
-          {state.status === "setup" ? "Preparando" : state.status === "ended" ? "Encerrado" : `Rodada ${state.round}`}
-        </span>
-      </div>
-      {state.threat && (
-        <div className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-          Ameaça: <span className="text-foreground">{state.threat.name}</span>
-        </div>
-      )}
-      {order.map((c) => {
-        const down = c.pv.current <= 0;
-        const active = cur?.id === c.id;
-        return (
-          <div key={c.id} className={`rounded-xl border p-3 ${active ? "border-primary bg-primary/10 shadow-[0_0_18px_-6px] shadow-primary" : "border-border bg-card"} ${down ? "opacity-60" : ""}`}>
-            <div className="flex items-center gap-2">
-              <span className="w-7 rounded bg-secondary text-center text-xs tabular-nums text-foreground">{c.initiative ?? "–"}</span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 truncate text-sm font-semibold text-foreground">
-                  {down && <Skull className="size-3.5 text-destructive" />}{c.name}
-                </div>
-                <div className={`text-[10px] uppercase tracking-wider ${c.side === "enemy" ? "text-primary" : "text-muted-foreground"}`}>
-                  {SIDE_LABEL[c.side]} · Def {c.defense}
-                </div>
-              </div>
-              <button onClick={() => adjust(c.id, -1)} className="rounded p-1 text-muted-foreground hover:text-foreground" aria-label="Tirar 1 PV"><Minus className="size-3" /></button>
-              <button onClick={() => adjust(c.id, 1)} className="rounded p-1 text-muted-foreground hover:text-foreground" aria-label="Dar 1 PV"><Plus className="size-3" /></button>
-            </div>
-            <div className="mt-2 space-y-1">
-              <Bar label="PV" pool={c.pv} color="bg-primary" />
-              <Bar label="PE" pool={c.pe} color="bg-muted-foreground" />
-              <Bar label="SAN" pool={c.san} color="bg-foreground/60" />
-              <Bar label="PM" pool={c.pm} color="bg-muted-foreground" />
-            </div>
-            {c.conditions.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {c.conditions.map((x) => (
-                  <span key={x} className="rounded-full border border-primary/40 px-2 py-0.5 text-[10px] text-foreground">{x}</span>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -324,154 +248,248 @@ function CombatPage() {
   const inviteUrl = typeof window !== "undefined" ? `${window.location.origin}/combates/entrar/${combat.invite_code}` : "";
   const myMember = members.find((m) => m.user_id === me);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-border px-4 py-3">
-          <h1 className="truncate font-display text-lg font-bold text-foreground text-glow-crimson">{combat.title}</h1>
-          {cur && <p className="text-xs text-muted-foreground">Vez de <span className="text-primary">{cur.name}</span></p>}
-        </div>
-        <div ref={scrollBox} className="scrollbar-thin-dark flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
-            {inLobby && (
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-foreground">
-                  <Users className="size-5 text-primary" /> Sala de espera
-                </h2>
-                {isOwner && (
-                  <div className="mt-3">
-                    <p className="text-xs text-muted-foreground">Convide os jogadores com este link:</p>
-                    <div className="mt-1 flex gap-2">
-                      <input readOnly value={inviteUrl} className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground" />
-                      <button onClick={() => navigator.clipboard.writeText(inviteUrl)} className="flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs text-foreground hover:border-primary">
-                        <Copy className="size-3.5" /> Copiar
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="mt-4 space-y-2">
-                  <div className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
-                    Mestre da sala {isOwner ? "(você)" : ""}
-                  </div>
-                  {state.combatants.length > 0 && (
-                    <ul className="space-y-1">
-                      {state.combatants.map((c) => (
-                        <li key={c.id} className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground">
-                          <span>
-                            {c.name} <span className="text-xs text-muted-foreground">· {c.side === "player" ? "Jogador" : `${SIDE_LABEL[c.side]} (IA controla)`}</span>
-                          </span>
-                          {isOwner && (
-                            <button onClick={() => removeCombatant(c.id)} className="text-xs text-muted-foreground hover:text-destructive">Remover</button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {isOwner && (
-                    <div className="rounded-lg border border-dashed border-border p-3">
-                      <p className="text-xs text-muted-foreground">Adicionar ficha ao combate</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <select value={addSheet} onChange={(e) => setAddSheet(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
-                          <option value="">Escolha uma ficha</option>
-                          {mySheets.map((s) => (
-                            <option key={s.id} value={s.id}>{s.name}</option>
-                          ))}
-                        </select>
-                        <select value={addSide} onChange={(e) => setAddSide(e.target.value as "player")} className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
-                          <option value="player">Meu personagem (eu jogo)</option>
-                          <option value="ally">NPC aliado (IA)</option>
-                          <option value="enemy">NPC inimigo (IA)</option>
-                        </select>
-                        <button onClick={addFromSheet} disabled={!addSheet} className="flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-primary disabled:opacity-50">
-                          <Plus className="size-3.5" /> Adicionar
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {members.map((m) => (
-                    <div key={m.user_id} className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground">
-                      {m.display_name ?? "Jogador"} {m.user_id === me ? "(você)" : ""} ·{" "}
-                      <span className={m.character_id ? "text-primary" : "text-muted-foreground"}>
-                        {m.character_id ? "ficha escolhida" : "escolhendo ficha..."}
-                      </span>
-                    </div>
-                  ))}
-                  {members.length === 0 && <p className="text-xs text-muted-foreground">Nenhum jogador entrou ainda. Você também pode jogar sozinho.</p>}
-                </div>
-                {myMember && (
-                  <div className="mt-4">
-                    <label className="text-xs text-muted-foreground">Seu personagem</label>
-                    <select
-                      value={myMember.character_id ?? ""}
-                      onChange={async (e) => {
-                        await pickFn({ data: { combatId: id, characterId: e.target.value || null } });
-                        queryClient.invalidateQueries({ queryKey: ["combat-members", id] });
-                      }}
-                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
-                    >
-                      <option value="">Escolha uma ficha</option>
-                      {mySheets.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {isOwner ? (
-                  <button onClick={begin} disabled={starting} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-                    {starting ? <Loader2 className="size-4 animate-spin" /> : <Swords className="size-4" />} Iniciar combate e rolar iniciativa
-                  </button>
-                ) : (
-                  <p className="mt-5 text-sm text-muted-foreground">Aguardando o mestre da sala iniciar...</p>
-                )}
-                {roomError && <p className="mt-2 text-sm text-destructive">{roomError}</p>}
-              </div>
-            )}
-            {messages.map((m) => (
-              <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
-                {m.role === "user" ? (
-                  <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">
-                    {m.parts.map((p, i) => (p.type === "text" ? <span key={i}>{p.text}</span> : null))}
-                  </div>
-                ) : (
-                  <div className="text-sm text-foreground">
-                    {m.parts.map((p, i) =>
-                      p.type === "text" ? (
-                        <div key={i} className="prose prose-sm prose-invert max-w-none prose-strong:text-primary">
-                          <ReactMarkdown>{p.text}</ReactMarkdown>
-                        </div>
-                      ) : p.type.startsWith("tool-") ? (
-                        <ToolPart key={i} part={p as unknown as Record<string, unknown>} />
-                      ) : null,
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-            {status === "submitted" && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin text-primary" /> O mestre está pensando...</div>
-            )}
-            {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message ? error.message.slice(0, 600) : "Falha na narração. Envie de novo."}</div>}
-            <div ref={bottom} />
-          </div>
-        </div>
-        <div className="border-t border-border px-4 py-3">
-          <div className="mx-auto w-full max-w-3xl">
-            <ChatComposer onSubmit={(text) => sendMessage({ text })} onStop={stop} busy={busy} disabled={state.status === "ended" || inLobby || !myTurn} />
-            <p className="mt-1 flex items-center justify-center gap-1 text-center text-[11px] text-muted-foreground">
-              {!myTurn && !busy ? (
-                <>
-                  <Lock className="size-3" /> {state.status === "active" ? `Aguarde: é a vez de ${cur?.name ?? "outro combatente"}.` : "Aguarde o mestre da sala."}
-                </>
-              ) : (
-                `Descreva a ação${cur ? ` de ${cur.name}` : ""}, ex.: "atiro com a pistola no Anfitrião".`
-              )}
-            </p>
-          </div>
+  // Minha ficha no combate (o combatente é a verdade para PV/PE/SAN/PM)
+  const myCombatant =
+    state.combatants.find((c) => c.side === "player" && c.userId === me) ??
+    (isOwner ? state.combatants.find((c) => c.side === "player" && (!c.userId || c.userId === me)) : undefined);
+  const mySheetRow = mySheets.find((r) => r.id === (myCombatant?.sheetId ?? myMember?.character_id));
+  const mySheet = mySheetRow ? normalizeSheet(mySheetRow.data) : undefined;
+  const [prefill, setPrefill] = useState<{ text: string } | null>(null);
+  const [mobileTab, setMobileTab] = useState<"mesa" | "turnos" | "ficha">("mesa");
+  const isMyTurn = state.status === "active" && !!cur && cur.userId === me;
+
+  const lobby = (
+    <div className="animate-rise rounded-2xl border border-border bg-card/70 p-6">
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 items-center justify-center rounded-xl border border-primary/30 bg-primary/10">
+          <Users className="size-5 text-primary" />
+        </span>
+        <div>
+          <h2 className="font-logo text-xl font-black text-foreground">Sala de espera</h2>
+          <p className="text-xs text-muted-foreground">Monte o grupo. A IA narra a ameaça e os NPCs; cada jogador controla o próprio personagem.</p>
         </div>
       </div>
-      <aside className="scrollbar-thin-dark max-h-[40vh] overflow-y-auto border-t border-border bg-sidebar p-4 lg:max-h-none lg:w-80 lg:border-l lg:border-t-0">
-        <Panel combatId={id} state={state} />
-      </aside>
+      {isOwner && (
+        <div className="mt-5">
+          <p className="text-xs font-medium text-muted-foreground">Convite para os jogadores</p>
+          <div className="mt-1.5 flex gap-2">
+            <input readOnly value={inviteUrl} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-foreground" />
+            <button onClick={() => navigator.clipboard.writeText(inviteUrl)} className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs text-foreground hover:border-primary/50">
+              <Copy className="size-3.5" /> Copiar
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+        <div>
+          <p className="mb-2 text-xs font-medium text-muted-foreground">Na mesa</p>
+          <ul className="space-y-1.5">
+            <li className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-foreground">Mestre da sala {isOwner ? "(você)" : ""}</li>
+            {members.map((m) => (
+              <li key={m.user_id} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-foreground">
+                <span>
+                  {m.display_name ?? "Jogador"} {m.user_id === me ? "(você)" : ""}
+                </span>
+                <span className={`text-[11px] ${m.character_id ? "text-emerald-300" : "text-muted-foreground"}`}>{m.character_id ? "pronto" : "escolhendo ficha..."}</span>
+              </li>
+            ))}
+            {state.combatants.map((c) => (
+              <li key={c.id} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-foreground">
+                <span>
+                  {c.name} <span className="text-xs text-muted-foreground">· {c.side === "player" ? "Jogador" : `${SIDE_LABEL[c.side]} (IA)`}</span>
+                </span>
+                {isOwner && (
+                  <button onClick={() => removeCombatant(c.id)} className="text-xs text-muted-foreground hover:text-destructive">
+                    Remover
+                  </button>
+                )}
+              </li>
+            ))}
+            {members.length === 0 && state.combatants.length === 0 && <li className="text-xs text-muted-foreground">Ninguém entrou ainda. Você também pode jogar sozinho.</li>}
+          </ul>
+        </div>
+        <div className="space-y-3">
+          {isOwner && (
+            <div className="rounded-xl border border-dashed border-white/15 p-3">
+              <p className="text-xs font-medium text-muted-foreground">Adicionar ficha ao combate</p>
+              <div className="mt-2 grid gap-2">
+                <select value={addSheet} onChange={(e) => setAddSheet(e.target.value)} className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-foreground [&>option]:bg-card">
+                  <option value="">Escolha uma ficha</option>
+                  {mySheets.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex gap-2">
+                  <select value={addSide} onChange={(e) => setAddSide(e.target.value as "player")} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-foreground [&>option]:bg-card">
+                    <option value="player">Meu personagem (eu jogo)</option>
+                    <option value="ally">NPC aliado (IA)</option>
+                    <option value="enemy">NPC inimigo (IA)</option>
+                  </select>
+                  <button onClick={addFromSheet} disabled={!addSheet} className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-sm text-foreground hover:border-primary/50 disabled:opacity-50">
+                    <Plus className="size-3.5" /> Adicionar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {myMember && (
+            <label className="block">
+              <span className="text-xs font-medium text-muted-foreground">Seu personagem</span>
+              <select
+                value={myMember.character_id ?? ""}
+                onChange={async (e) => {
+                  await pickFn({ data: { combatId: id, characterId: e.target.value || null } });
+                  queryClient.invalidateQueries({ queryKey: ["combat-members", id] });
+                }}
+                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-foreground [&>option]:bg-card"
+              >
+                <option value="">Escolha uma ficha</option>
+                {mySheets.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+      {isOwner ? (
+        <button
+          onClick={begin}
+          disabled={starting}
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_10px_28px_-10px_var(--crimson-glow)] transition-all hover:brightness-110 disabled:opacity-50"
+        >
+          {starting ? <Loader2 className="size-4 animate-spin" /> : <Swords className="size-4" />} Iniciar combate e rolar iniciativa
+        </button>
+      ) : (
+        <p className="mt-6 text-sm text-muted-foreground">Aguardando o mestre da sala iniciar...</p>
+      )}
+      {roomError && <p className="mt-2 text-sm text-destructive">{roomError}</p>}
+    </div>
+  );
+
+  const narration = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Faixa de turno */}
+      <div className="border-b border-border bg-background/60 px-4 py-3 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-logo text-lg font-black text-foreground">{combat.title}</h1>
+            <p className="truncate text-xs text-muted-foreground">
+              {state.status === "setup" ? "Preparando a cena" : state.status === "ended" ? "Combate encerrado" : `Rodada ${state.round}`}
+              {state.threat ? ` · ${state.threat.name}` : ""}
+            </p>
+          </div>
+          {cur && (
+            <div className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${isMyTurn ? "animate-pulse border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground"}`}>
+              <span className={`size-2 rounded-full ${cur.side === "enemy" ? "bg-primary" : cur.side === "ally" ? "bg-emerald-400" : "bg-foreground"}`} />
+              {isMyTurn ? "Sua vez!" : `Vez de ${cur.name}`}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div ref={scrollBox} className="scrollbar-thin-dark flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
+          {inLobby && lobby}
+          {messages.map((m) => {
+            if (m.role === "user") {
+              const raw = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+              const who = /^\[([^\]]{1,60})\]\s*/.exec(raw);
+              return (
+                <div key={m.id} className="flex animate-rise justify-end">
+                  <div className="max-w-[85%]">
+                    {who && <div className="mb-1 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{who[1]}</div>}
+                    <div className="whitespace-pre-wrap rounded-2xl rounded-br-md border border-white/10 bg-secondary px-4 py-2.5 text-sm text-foreground">{who ? raw.slice(who[0].length) : raw}</div>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div key={m.id} className="animate-rise rounded-2xl border border-border bg-card/50 p-4 pl-5 shadow-[inset_2px_0_0_0_var(--color-primary)]">
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/90">
+                  <Swords className="size-3" /> Mestre
+                </div>
+                {m.parts.map((p, i) =>
+                  p.type === "text" ? (
+                    <div key={i} className="prose prose-sm prose-invert max-w-none leading-relaxed prose-strong:text-foreground prose-em:text-foreground/80">
+                      <ReactMarkdown>{p.text}</ReactMarkdown>
+                    </div>
+                  ) : p.type.startsWith("tool-") ? (
+                    <ToolPart key={i} part={p as unknown as Record<string, unknown>} />
+                  ) : null,
+                )}
+              </div>
+            );
+          })}
+          {status === "submitted" && (
+            <div className="flex items-center gap-3 text-sm text-muted-foreground">
+              <span className="typing-dots flex items-center gap-1">
+                <span />
+                <span />
+                <span />
+              </span>
+              O mestre está narrando...
+            </div>
+          )}
+          {error && <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error.message ? error.message.slice(0, 600) : "Falha na narração. Envie de novo."}</div>}
+          <div ref={bottom} />
+        </div>
+      </div>
+
+      <div className="bg-gradient-to-t from-background via-background/95 to-transparent px-4 pb-4 pt-2">
+        <div className="mx-auto w-full max-w-3xl">
+          <ChatComposer
+            onSubmit={(text) => sendMessage({ text })}
+            onStop={stop}
+            busy={busy}
+            prefill={prefill}
+            placeholder={isMyTurn ? `O que ${cur?.name ?? "você"} faz?` : "Descreva a ação..."}
+            disabled={state.status === "ended" || inLobby || !myTurn}
+          />
+          <p className="mt-1.5 flex items-center justify-center gap-1 text-center text-[11px] text-muted-foreground">
+            {!myTurn && !busy ? (
+              <>
+                <Lock className="size-3" /> {state.status === "active" ? `Aguarde: é a vez de ${cur?.name ?? "outro combatente"}.` : "Aguarde o mestre da sala."}
+              </>
+            ) : (
+              "Use as ações da sua ficha ou descreva livremente. A IA rola os dados e aplica o dano."
+            )}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const tracker = <TurnTracker state={state} me={me} canEdit={isOwner} onSave={(n) => void saveState(n)} />;
+  const sheetPanel = <MySheetPanel combatant={myCombatant} sheet={mySheet} sheetId={mySheetRow?.id} onAction={(text) => {
+    setPrefill({ text });
+    setMobileTab("mesa");
+  }} />;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Abas no celular */}
+      <div className="flex border-b border-border xl:hidden">
+        {(["mesa", "turnos", "ficha"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setMobileTab(t)}
+            className={`relative flex-1 py-2.5 text-xs font-semibold uppercase tracking-wider ${mobileTab === t ? "text-foreground" : "text-muted-foreground"}`}
+          >
+            {t === "mesa" ? "Narração" : t === "turnos" ? "Turnos" : "Minha ficha"}
+            {mobileTab === t && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-primary" />}
+          </button>
+        ))}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <aside className={`scrollbar-thin-dark w-full overflow-y-auto border-border bg-sidebar/60 p-4 xl:block xl:w-72 xl:border-r ${mobileTab === "turnos" ? "block" : "hidden"}`}>{tracker}</aside>
+        <div className={`min-w-0 flex-1 flex-col xl:flex ${mobileTab === "mesa" ? "flex" : "hidden"}`}>{narration}</div>
+        <aside className={`scrollbar-thin-dark w-full overflow-y-auto border-border bg-sidebar/60 p-4 xl:block xl:w-80 xl:border-l ${mobileTab === "ficha" ? "block" : "hidden"}`}>{sheetPanel}</aside>
+      </div>
     </div>
   );
 }

@@ -6,14 +6,30 @@ export function ChatComposer({
   onStop,
   disabled,
   busy,
+  placeholder = "Descreva o personagem, NPC ou pergunte uma regra...",
+  prefill,
 }: {
   onSubmit: (text: string) => void;
   onStop?: () => void;
   disabled?: boolean;
   busy?: boolean;
+  placeholder?: string;
+  /** Texto sugerido (ex.: ação rápida do combate). Muda o campo sempre que o objeto muda. */
+  prefill?: { text: string } | null;
 }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setText(prefill.text);
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [prefill]);
 
   useEffect(() => {
     if (!busy) ref.current?.focus();
@@ -38,7 +54,7 @@ export function ChatComposer({
           }
         }}
         rows={1}
-        placeholder="Descreva o personagem, NPC ou pergunte uma regra..."
+        placeholder={placeholder}
         className="scrollbar-thin-dark max-h-48 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
       />
       {busy ? (

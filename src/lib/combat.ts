@@ -23,6 +23,9 @@ export type Combatant = {
 
 export type Threat = { name: string; url?: string | undefined; sheetId?: string | undefined; notes?: string | undefined };
 
+/** Registro de dano, cura, gastos e condições (o "placar" do combate). */
+export type LogEntry = { round: number; who: string; kind: "dano" | "cura" | "gasto" | "condicao" | "info"; text: string; at: string };
+
 export type CombatState = {
   status: "setup" | "active" | "ended";
   round: number;
@@ -30,7 +33,30 @@ export type CombatState = {
   combatants: Combatant[];
   threat?: Threat | undefined;
   scene?: string | undefined;
+  log?: LogEntry[] | undefined;
 };
+
+const LOG_MAX = 200;
+
+/** Acrescenta ao registro (mantém os últimos 200). */
+export function pushLog(state: CombatState, entry: Omit<LogEntry, "round" | "at">) {
+  state.log = [...(state.log ?? []), { ...entry, round: state.round, at: new Date().toISOString() }].slice(-LOG_MAX);
+}
+
+/** Registra as mudanças de recursos de um combatente. */
+export function logDeltas(state: CombatState, c: Combatant, d: { pv?: number | undefined; pe?: number | undefined; san?: number | undefined; pm?: number | undefined }) {
+  const parts: [string, number | undefined, Pool | undefined][] = [
+    ["PV", d.pv, c.pv],
+    ["PE", d.pe, c.pe],
+    ["SAN", d.san, c.san],
+    ["PM", d.pm, c.pm],
+  ];
+  for (const [label, delta, pool] of parts) {
+    if (!delta || !pool) continue;
+    const kind = label === "PV" ? (delta < 0 ? "dano" : "cura") : delta < 0 ? "gasto" : "cura";
+    pushLog(state, { who: c.name, kind, text: `${delta > 0 ? "+" : "−"}${Math.abs(delta)} ${label} (${pool.current}/${pool.max})` });
+  }
+}
 
 export const SIDE_LABEL: Record<Side, string> = { player: "Jogador", ally: "Aliado", enemy: "Inimigo" };
 
@@ -51,6 +77,7 @@ export function normalizeState(raw: unknown): CombatState {
     combatants: Array.isArray(s.combatants) ? s.combatants.map((c) => ({ ...c, conditions: c.conditions ?? [] })) : [],
     threat: s.threat,
     scene: s.scene,
+    log: Array.isArray(s.log) ? s.log.slice(-LOG_MAX) : [],
   };
 }
 

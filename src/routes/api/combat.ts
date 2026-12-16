@@ -307,6 +307,10 @@ export const Route = createFileRoute("/api/combat")({
               const rm = new Set((u.removeConditions ?? []).map((x) => x.toLowerCase()));
               c.conditions = c.conditions.filter((x) => !rm.has(x.toLowerCase()));
               for (const x of u.addConditions ?? []) if (!c.conditions.includes(x)) c.conditions.push(x);
+              C.logDeltas(state, c, { pv: u.pvDelta, pe: u.peDelta, san: u.sanDelta, pm: u.pmDelta });
+              for (const x of u.addConditions ?? []) C.pushLog(state, { who: c.name, kind: "condicao", text: `+ ${x}` });
+              for (const x of u.removeConditions ?? []) C.pushLog(state, { who: c.name, kind: "condicao", text: `− ${x}` });
+              if (c.pv.current <= 0 && (u.pvDelta ?? 0) < 0) C.pushLog(state, { who: c.name, kind: "info", text: c.side === "enemy" ? "caiu" : "está fora de combate" });
               await persist();
               return { name: c.name, pv: c.pv, pe: c.pe, san: c.san, pm: c.pm, conditions: c.conditions };
             },
@@ -353,7 +357,7 @@ export const Route = createFileRoute("/api/combat")({
         const makeStream = (model: any) =>
           streamText({
             model,
-            system: buildPrompt(JSON.stringify(state), sheetsText, combat.system),
+            system: buildPrompt(JSON.stringify({ ...state, log: (state.log ?? []).slice(-15) }), sheetsText, combat.system),
             messages: modelMessages,
             stopWhen: stepCountIs(60),
             tools,
