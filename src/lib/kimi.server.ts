@@ -8,5 +8,5 @@ export function createKimiModel() {
     name: "nvidia",
     baseURL: "https://integrate.api.nvidia.com/v1",
     apiKey,
-  })("moonshotai/kimi-k3");
+  })(process.env["NVIDIA_MODEL"]?.trim() || "moonshotai/kimi-k3");
 }

@@ -7,6 +7,7 @@ import { useSession } from "@/hooks/use-session";
 import { createDocumentUpload, deleteDocumentFile, getDocumentUrl } from "@/lib/public-docs.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs } from "@/lib/pdf-ingest";
+import { fetchDocument, showDocument } from "@/lib/document-files";
 
 export const Route = createFileRoute("/_app/biblioteca")({
   ssr: false,
@@ -45,9 +46,10 @@ function groupBySystem<T extends { system: string | null }>(list: T[]) {
 }
 
 const MAX_SIZE = 1024 * 1024 * 1024; // 1GB
-// Limite por arquivo do Supabase Storage no plano grátis. Só vale quando a R2 não está
-// configurada: acima disso, só o texto (lido no navegador) é salvo para a IA.
+// Limite por arquivo do Supabase Storage no plano grátis é 50 MB. Sem a R2, PDFs maiores
+// são guardados em partes de 45 MB e juntados de novo no navegador para abrir.
 const STORAGE_MAX_SIZE = 50 * 1024 * 1024;
+const PART_SIZE = 45 * 1024 * 1024;
 
 function formatSize(bytes: number) {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
@@ -92,8 +94,8 @@ function BibliotecaPage() {
   async function open(id: string) {
     const w = window.open("", "_blank");
     try {
-      const { url } = await openDoc({ data: { id } });
-      if (w) w.location.href = url;
+      const { urls } = await openDoc({ data: { id } });
+      await showDocument(w, urls);
     } catch (e) {
       w?.close();
       alert((e as Error).message);
@@ -181,11 +183,27 @@ function BibliotecaPage() {
       }
 
       if (file.size > STORAGE_MAX_SIZE) {
-        // Grande demais para o Supabase Storage: a IA ainda lê o texto, mas o arquivo não é enviado.
+        // Grande demais para um arquivo só no Supabase Storage: envia em partes de 45 MB.
+        const count = Math.ceil(file.size / PART_SIZE);
+        const { error: pathError } = await supabase
+          .from("documents")
+          .update({ storage_path: `${path}#parts=${count}` })
+          .eq("id", doc.id);
+        if (pathError) throw pathError;
+        const upload = (async () => {
+          for (let i = 0; i < count; i++) {
+            const part = file.slice(i * PART_SIZE, (i + 1) * PART_SIZE);
+            const { error } = await supabase.storage
+              .from("documents")
+              .upload(`${path}.part${i}`, part, { contentType: "application/octet-stream" });
+            if (error) {
+              await markFailed(`parte ${i + 1} de ${count}: ${error.message}`);
+              throw error;
+            }
+          }
+        })();
         void ingestPdf(doc.id, file);
-        setUploadError(
-          `"${file.name}" tem ${formatSize(file.size)}, acima de 50 MB: o texto foi salvo para a IA consultar, mas o PDF original não fica disponível para abrir ou baixar.`,
-        );
+        await upload;
         return;
       }
 
@@ -208,9 +226,8 @@ function BibliotecaPage() {
   async function reprocess(id: string) {
     let data: Blob | null = null;
     try {
-      const { url } = await openDoc({ data: { id } });
-      const res = await fetch(url);
-      if (res.ok) data = await res.blob();
+      const { urls } = await openDoc({ data: { id } });
+      data = await fetchDocument(urls);
     } catch {
       data = null;
     }

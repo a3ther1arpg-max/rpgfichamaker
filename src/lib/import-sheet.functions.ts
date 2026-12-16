@@ -82,7 +82,7 @@ export const importSheet = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { streamText } = await import("ai");
-    const { createGatewayProvider, CHAT_MODEL } = await import("./gateway.server");
+    const { createGatewayProvider, createPdfModel, CHAT_MODEL } = await import("./gateway.server");
     const { normalizeSheet, validateSheet } = await import("./sheets");
 
     const save = async (sheet: Sheet, issues: Issue[]) => {
@@ -116,10 +116,8 @@ export const importSheet = createServerFn({ method: "POST" })
       content.push({ type: "file", data: Uint8Array.from(Buffer.from(data.pdfBase64, "base64")), mediaType: "application/pdf" });
     }
 
-    const geminiKey = process.env["GEMINI_API_KEY"];
-    const model = geminiKey
-      ? (await import("@ai-sdk/google")).createGoogleGenerativeAI({ apiKey: geminiKey })("gemini-3.8-flash")
-      : createGatewayProvider()(CHAT_MODEL);
+    // PDF precisa de um modelo que leia arquivos; texto/página da web vai para a IA principal.
+    const model = data.pdfBase64 ? createPdfModel() : createGatewayProvider()(CHAT_MODEL);
     const result = streamText({ model, maxRetries: 1, messages: [{ role: "user", content }] });
     const raw = await result.text;
     const json = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);

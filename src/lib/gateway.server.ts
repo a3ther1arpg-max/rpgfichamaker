@@ -25,15 +25,26 @@ function createRunIdFetch(initialRunId?: string) {
 }
 
 const NO_AI_KEY_MESSAGE =
-  "IA não configurada: defina GEMINI_API_KEY nas variáveis de ambiente do servidor (chave grátis em aistudio.google.com).";
+  "IA não configurada: defina NVIDIA_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.";
+
+/** Modelo da NVIDIA usado no chat e no combate (pode trocar com a variável NVIDIA_MODEL). */
+export const NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3";
 
 /**
- * Provider de chat. Usa o Lovable AI Gateway se LOVABLE_API_KEY existir; senão, o Gemini direto
- * com GEMINI_API_KEY (IDs "google/<modelo>" viram "<modelo>"). Uma instância por request.
+ * Provider de chat. Ordem: Lovable AI Gateway (LOVABLE_API_KEY) → NVIDIA (NVIDIA_API_KEY;
+ * o ID pedido é trocado pelo modelo da NVIDIA) → Gemini direto (GEMINI_API_KEY; "google/<modelo>"
+ * vira "<modelo>"). Uma instância por request.
  */
 export function createGatewayProvider(initialRunId?: string) {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) {
+    const nvidiaKey = process.env["NVIDIA_API_KEY"];
+    if (nvidiaKey) {
+      const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey: nvidiaKey });
+      const model = process.env["NVIDIA_MODEL"]?.trim() || NVIDIA_DEFAULT_MODEL;
+      const provider = (_modelId: string) => nvidia(model);
+      return Object.assign(provider, { getRunId: () => undefined as string | undefined });
+    }
     const geminiKey = process.env["GEMINI_API_KEY"];
     if (!geminiKey) throw new Error(NO_AI_KEY_MESSAGE);
     const google = createGoogleGenerativeAI({ apiKey: geminiKey });
@@ -51,6 +62,17 @@ export function createGatewayProvider(initialRunId?: string) {
     fetch: runIdFetch.fetch,
   });
   return Object.assign(provider, { getRunId: runIdFetch.getRunId });
+}
+
+/**
+ * Modelo que lê PDFs (importar ficha por PDF e OCR de páginas digitalizadas).
+ * A NVIDIA não recebe arquivos PDF, então usa o Gemini (ou o gateway do Lovable).
+ */
+export function createPdfModel() {
+  const geminiKey = process.env["GEMINI_API_KEY"];
+  if (geminiKey) return createGoogleGenerativeAI({ apiKey: geminiKey })(CHAT_MODEL.replace(/^google\//, ""));
+  if (process.env["LOVABLE_API_KEY"]) return createGatewayProvider()(CHAT_MODEL);
+  throw new Error("Ler PDF precisa da GEMINI_API_KEY no servidor (chave grátis em aistudio.google.com).");
 }
 
 export class RateLimitError extends Error {}

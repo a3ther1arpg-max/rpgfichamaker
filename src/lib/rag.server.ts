@@ -19,11 +19,10 @@ export async function embedChunks(chunks: Chunk[], batchSize = 50): Promise<numb
  */
 export async function ocrSmallPdf(bytes: Uint8Array, pageNumbers: number[]): Promise<PdfPage[]> {
   const { streamText } = await import("ai");
-  const { createGatewayProvider, CHAT_MODEL } = await import("./gateway.server");
-  const gateway = createGatewayProvider();
+  const { createPdfModel } = await import("./gateway.server");
 
   const result = streamText({
-    model: gateway(CHAT_MODEL),
+    model: createPdfModel(),
     maxRetries: 1,
     messages: [
       {

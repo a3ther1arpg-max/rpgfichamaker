@@ -7,13 +7,30 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
  * ela está configurada; os demais ficam no bucket "documents" do Supabase Storage (até 50 MB).
  */
 
+/**
+ * PDFs acima do limite do Supabase Storage (50 MB no plano grátis) são guardados em partes:
+ * storage_path "<user>/<id>.pdf#parts=N" e objetos "<user>/<id>.pdf.part0" ... ".partN-1".
+ * O navegador junta as partes para abrir ou reprocessar.
+ */
+export function storageObjects(storagePath: string): { base: string; objects: string[] } {
+  const m = /^(.*)#parts=(\d+)$/.exec(storagePath);
+  if (!m) return { base: storagePath, objects: [storagePath] };
+  const base = m[1]!;
+  const n = Math.min(Number(m[2]), 200);
+  return { base, objects: Array.from({ length: n }, (_, i) => `${base}.part${i}`) };
+}
+
 /** O arquivo de um documento tem de estar na pasta do dono ("<user_id>/..."), em qualquer armazenamento. */
 function assertOwnPath(storagePath: string, ownerId: string, r2Prefix: string) {
-  const key = storagePath.startsWith(r2Prefix) ? storagePath.slice(r2Prefix.length) : storagePath;
+  const path = storageObjects(storagePath).base;
+  const key = path.startsWith(r2Prefix) ? path.slice(r2Prefix.length) : path;
   if (!key.startsWith(`${ownerId}/`) || key.includes("..")) throw new Error("Caminho de arquivo inválido.");
 }
 
-/** Link temporário para abrir um PDF próprio ou público (RLS decide o acesso). */
+/**
+ * Links temporários para abrir um PDF próprio ou público (RLS decide o acesso).
+ * `urls` tem um link por parte; arquivos inteiros têm só um.
+ */
 export const getDocumentUrl = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
   .middleware([requireSupabaseAuth])
@@ -32,12 +49,14 @@ export const getDocumentUrl = createServerFn({ method: "POST" })
         "response-content-type": "application/pdf",
         "response-content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(filename)}`,
       });
-      return { url };
+      return { urls: [url] };
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: signed, error } = await supabaseAdmin.storage.from("documents").createSignedUrl(doc.storage_path, 3600);
-    if (error || !signed) throw new Error("Não foi possível abrir o arquivo.");
-    return { url: signed.signedUrl };
+    const { data: signed, error } = await supabaseAdmin.storage
+      .from("documents")
+      .createSignedUrls(storageObjects(doc.storage_path).objects, 3600);
+    if (error || !signed || signed.some((s) => !s.signedUrl)) throw new Error("Não foi possível abrir o arquivo.");
+    return { urls: signed.map((s) => s.signedUrl as string) };
   });
 
 /**
@@ -83,7 +102,7 @@ export const deleteDocumentFile = createServerFn({ method: "POST" })
     if (doc.storage_path.startsWith(R2_PREFIX)) {
       await deleteR2Object(doc.storage_path.slice(R2_PREFIX.length));
     } else {
-      await context.supabase.storage.from("documents").remove([doc.storage_path]);
+      await context.supabase.storage.from("documents").remove(storageObjects(doc.storage_path).objects);
     }
     return { ok: true };
   });

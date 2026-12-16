@@ -1,4 +1,5 @@
 import { getDocumentUrl } from "@/lib/public-docs.functions";
+import { showDocument } from "@/lib/document-files";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -135,11 +136,12 @@ export function CitationList({ citations }: { citations: Citation[] }) {
 
   async function openPdf(c: Citation) {
     if (!c.document_id) return;
+    const w = window.open("", "_blank");
     try {
-      const { url } = await getDocumentUrl({ data: { id: c.document_id } });
-      window.open(`${url}#page=${c.page ?? 1}`, "_blank", "noopener");
+      const { urls } = await getDocumentUrl({ data: { id: c.document_id } });
+      await showDocument(w, urls, c.page ?? 1);
     } catch {
-      /* sem acesso */
+      w?.close(); /* sem acesso */
     }
   }
 
