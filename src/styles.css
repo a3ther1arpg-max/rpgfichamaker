@@ -38,33 +38,34 @@
 }
 
 /*
- * FichaMaker — tema "grimório": preto profundo com acentos bordô/carmesim.
- * Dark-only por decisão de design.
+ * FichaMaker — preto profundo e neutro, com o carmesim só em detalhes
+ * (item ativo, foco, botões principais, números importantes). Dark-only.
  */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.13 0.008 20);
-  --foreground: oklch(0.93 0.01 30);
-  --card: oklch(0.17 0.012 20);
-  --card-foreground: oklch(0.93 0.01 30);
-  --popover: oklch(0.18 0.014 20);
-  --popover-foreground: oklch(0.93 0.01 30);
-  --primary: oklch(0.5 0.19 17);
-  --primary-foreground: oklch(0.97 0.01 30);
-  --secondary: oklch(0.22 0.02 20);
-  --secondary-foreground: oklch(0.9 0.02 25);
-  --muted: oklch(0.21 0.015 20);
-  --muted-foreground: oklch(0.62 0.02 25);
-  --accent: oklch(0.28 0.06 18);
-  --accent-foreground: oklch(0.95 0.02 25);
-  --destructive: oklch(0.55 0.2 25);
-  --destructive-foreground: oklch(0.97 0.01 30);
-  --border: oklch(0.26 0.02 20);
-  --input: oklch(0.24 0.02 20);
-  --ring: oklch(0.55 0.18 17);
-  --sidebar: oklch(0.15 0.01 20);
-  --sidebar-foreground: oklch(0.9 0.015 25);
-  --sidebar-border: oklch(0.24 0.018 20);
+  --radius: 0.75rem;
+  --background: oklch(0.115 0 0);
+  --foreground: oklch(0.95 0 0);
+  --card: oklch(0.155 0.002 20);
+  --card-foreground: oklch(0.95 0 0);
+  --popover: oklch(0.17 0.002 20);
+  --popover-foreground: oklch(0.95 0 0);
+  --primary: oklch(0.56 0.2 22);
+  --primary-foreground: oklch(0.98 0 0);
+  --secondary: oklch(0.2 0.002 20);
+  --secondary-foreground: oklch(0.92 0 0);
+  --muted: oklch(0.19 0.002 20);
+  --muted-foreground: oklch(0.64 0.005 20);
+  --accent: oklch(0.21 0.003 20);
+  --accent-foreground: oklch(0.97 0 0);
+  --destructive: oklch(0.6 0.2 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 10%);
+  --ring: oklch(0.56 0.2 22 / 70%);
+  --sidebar: oklch(0.1 0 0);
+  --sidebar-foreground: oklch(0.9 0 0);
+  --sidebar-border: oklch(1 0 0 / 7%);
+  --crimson-glow: oklch(0.56 0.2 22 / 35%);
 }
 
 @layer base {
@@ -72,24 +73,115 @@
     border-color: var(--color-border);
   }
 
+  html {
+    color-scheme: dark;
+  }
+
   body {
     background-color: var(--color-background);
+    /* Brilho carmesim bem fraco no topo + vinheta: dá profundidade sem pesar */
+    background-image:
+      radial-gradient(60rem 30rem at 85% -10%, oklch(0.56 0.2 22 / 7%), transparent 60%),
+      radial-gradient(40rem 30rem at -10% 110%, oklch(0.56 0.2 22 / 4%), transparent 60%);
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
   }
 
   .font-display {
     font-family: var(--font-display);
+    letter-spacing: 0.02em;
+  }
+
+  ::selection {
+    background: oklch(0.56 0.2 22 / 45%);
+    color: white;
   }
 }
 
 @utility text-glow-crimson {
-  text-shadow: 0 0 24px oklch(0.5 0.19 17 / 45%);
+  text-shadow: 0 0 28px oklch(0.56 0.2 22 / 30%);
 }
 
 @utility scrollbar-thin-dark {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-border) transparent;
+  scrollbar-color: oklch(1 0 0 / 12%) transparent;
+}
+
+/* Superfície "vidro": cards e painéis flutuantes */
+@utility glass {
+  background-color: oklch(0.155 0.002 20 / 72%);
+  backdrop-filter: blur(14px);
+  border: 1px solid oklch(1 0 0 / 7%);
+}
+
+/* Borda com um fio carmesim que acende no hover */
+@utility hover-crimson {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+  &:hover {
+    border-color: oklch(0.56 0.2 22 / 45%);
+    box-shadow: 0 0 0 1px oklch(0.56 0.2 22 / 12%), 0 10px 30px -12px oklch(0.56 0.2 22 / 35%);
+  }
+}
+
+/* Linha fina carmesim (detalhe de seção) */
+@utility crimson-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, oklch(0.56 0.2 22 / 70%), transparent);
+}
+
+@keyframes fm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@utility animate-rise {
+  animation: fm-rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes fm-pulse-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.typing-dots span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-primary);
+  animation: fm-pulse-dot 1.2s infinite ease-in-out;
+}
+.typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Impressão da ficha (exportar em PDF): mostra só a visualização da ficha. */

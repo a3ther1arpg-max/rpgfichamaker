@@ -26,7 +26,7 @@ export function ChatComposer({
   }
 
   return (
-    <div className="flex items-end gap-2 rounded-2xl border border-border bg-card p-2 shadow-lg focus-within:border-primary/60">
+    <div className="glass flex items-end gap-2 rounded-2xl p-2 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] transition-all focus-within:border-primary/40 focus-within:shadow-[0_0_0_1px_var(--crimson-glow),0_20px_50px_-20px_rgba(0,0,0,0.8)]">
       <textarea
         ref={ref}
         value={text}
@@ -53,7 +53,7 @@ export function ChatComposer({
         <button
           onClick={submit}
           disabled={!text.trim() || disabled}
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-[0_6px_20px_-6px_var(--crimson-glow)] transition-all hover:brightness-110 active:scale-95 disabled:bg-secondary disabled:text-muted-foreground disabled:shadow-none"
           aria-label="Enviar"
         >
           <ArrowUp className="size-4" />

@@ -51,23 +51,25 @@ function ChatHome() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10">
       <div className="w-full max-w-2xl">
-        <div className="mb-8 text-center">
-          <Dices className="mx-auto mb-4 size-12 text-primary" />
-          <h1 className="font-display text-3xl font-bold text-glow-crimson text-foreground md:text-4xl">
-            O que vamos criar hoje?
-          </h1>
-          <p className="mt-3 text-muted-foreground">
-            Fichas, NPCs, criaturas e regras — baseados nos seus livros e na internet.
+        <div className="mb-10 text-center animate-rise">
+          <span className="mx-auto mb-6 flex size-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 shadow-[0_0_40px_-8px_var(--crimson-glow)]">
+            <Dices className="size-7 text-primary" />
+          </span>
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-primary/80">Mestre de RPG com IA</p>
+          <h1 className="font-display text-3xl font-bold text-foreground md:text-5xl">O que vamos criar hoje?</h1>
+          <p className="mx-auto mt-4 max-w-md text-sm text-muted-foreground md:text-base">
+            Fichas, NPCs, criaturas e regras — com base nos seus livros, nas suas fichas e na internet.
           </p>
         </div>
         <ChatComposer onSubmit={start} disabled={busy} />
         <div className="mt-6 grid gap-2 sm:grid-cols-2">
-          {SUGGESTIONS.map((s) => (
+          {SUGGESTIONS.map((s, i) => (
             <button
               key={s}
               onClick={() => start(s)}
               disabled={busy}
-              className="rounded-xl border border-border bg-card p-3 text-left text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+              style={{ animationDelay: `${120 + i * 60}ms` }}
+              className="animate-rise rounded-xl border border-border bg-card/60 p-3.5 text-left text-sm text-muted-foreground hover-crimson hover:-translate-y-0.5 hover:text-foreground"
             >
               {s}
             </button>

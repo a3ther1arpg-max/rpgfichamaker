@@ -14,6 +14,9 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    plugins: [mcpPlugin()],
+    // O mcpPlugin compara caminhos "C:/..." com "C:\..." e falha no Windows. Ele só regenera
+    // src/routes/mcp.ts e a rota .well-known (já versionadas), então é pulado no Windows; a Vercel
+    // (Linux) continua usando.
+    plugins: process.platform === "win32" ? [] : [mcpPlugin()],
   },
 });
