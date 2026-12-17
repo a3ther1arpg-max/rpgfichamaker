@@ -59,31 +59,40 @@ export async function ocrSmallPdf(bytes: Uint8Array, pageNumbers: number[]): Pro
  */
 export async function ocrImages(images: { page: number; base64: string }[]): Promise<PdfPage[]> {
   const { streamText } = await import("ai");
-  const { createVisionModel } = await import("./gateway.server");
-  const model = createVisionModel();
-  if (!model)
+  const { createVisionModels } = await import("./gateway.server");
+  const models = createVisionModels();
+  if (!models.length)
     throw new Error("OCR de páginas digitalizadas precisa da NVIDIA_API_KEY (ou GEMINI_API_KEY).");
-  // Todas as páginas do lote ao mesmo tempo (cada uma é uma chamada independente à IA de visão).
+  const prompt =
+    "Esta imagem é uma página digitalizada de um livro de RPG. Transcreva TODO o texto fielmente, em português, na ordem de leitura (colunas da esquerda para a direita), preservando tabelas como texto. Responda só com a transcrição, sem comentários.";
+  // Todas as páginas do lote ao mesmo tempo; se um modelo falhar, tenta o próximo (ex.: Kimi).
   const results = await Promise.all(
     images.map(async (img): Promise<PdfPage | null> => {
-      const result = streamText({
-        model,
-        maxRetries: 1,
-        messages: [
-          {
-            role: "user",
-            content: [
+      let lastError: unknown;
+      for (const { id, model } of models) {
+        try {
+          const result = streamText({
+            model,
+            maxRetries: 1,
+            messages: [
               {
-                type: "text",
-                text: "Esta imagem é uma página digitalizada de um livro de RPG. Transcreva TODO o texto fielmente, em português, na ordem de leitura (colunas da esquerda para a direita), preservando tabelas como texto. Responda só com a transcrição, sem comentários.",
+                role: "user",
+                content: [
+                  { type: "text", text: prompt },
+                  { type: "image", image: img.base64, mediaType: "image/jpeg" },
+                ],
               },
-              { type: "image", image: img.base64, mediaType: "image/jpeg" },
             ],
-          },
-        ],
-      });
-      const text = (await result.text).trim();
-      return text ? { page: img.page, text } : null;
+          });
+          const text = (await result.text).trim();
+          // Página em branco: não é erro
+          return text ? { page: img.page, text } : null;
+        } catch (e) {
+          lastError = e;
+          console.warn(`OCR com ${id} falhou:`, (e as Error).message);
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     }),
   );
   const out = results.filter((p): p is PdfPage => p !== null);

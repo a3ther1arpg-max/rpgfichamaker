@@ -43,6 +43,8 @@ const nvidiaFetch: typeof fetch = async (input, init) => {
       const body = JSON.parse(init.body) as Record<string, unknown>;
       if (body["messages"]) {
         body["chat_template_kwargs"] = { ...(body["chat_template_kwargs"] as object | undefined), enable_thinking: false, thinking: false };
+        // Kimi não desliga o raciocínio pelo chat_template_kwargs: pede o mínimo
+        if (/kimi/i.test(String(body["model"] ?? "")) && !body["reasoning_effort"]) body["reasoning_effort"] = "low";
         init = { ...init, body: JSON.stringify(body) };
       }
     } catch {
@@ -56,7 +58,7 @@ const NO_AI_KEY_MESSAGE =
   "IA não configurada: defina NVIDIA_API_KEY ou GEMINI_API_KEY nas variáveis de ambiente do servidor.";
 
 /** Modelo da NVIDIA usado no chat e no combate quando nenhum NVIDIA_MODEL é definido. */
-export const NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3";
+export const NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3.1-pro";
 
 /**
  * Nomes dos modelos da NVIDIA, em ordem de preferência: NVIDIA_MODEL, NVIDIA_MODEL2, NVIDIA_MODEL3...
@@ -131,12 +133,16 @@ export function hasPdfModel() {
   return !!process.env["GEMINI_API_KEY"] || !!process.env["LOVABLE_API_KEY"];
 }
 
-/** Modelo de visão da NVIDIA (lê imagens), ou null sem NVIDIA_API_KEY. */
-export function createVisionModel() {
+/** Modelos da NVIDIA que leem imagens, em ordem de preferência; o Kimi é a reserva. */
+export const NVIDIA_VISION_FALLBACKS = [NVIDIA_VISION_DEFAULT, "moonshotai/kimi-k3.1-pro"];
+
+/** Modelos de visão da NVIDIA (NVIDIA_VISION_MODEL na frente), ou [] sem NVIDIA_API_KEY. */
+export function createVisionModels() {
   const apiKey = process.env["NVIDIA_API_KEY"];
-  if (!apiKey) return null;
+  if (!apiKey) return [];
   const nvidia = createOpenAICompatible({ name: "nvidia", baseURL: "https://integrate.api.nvidia.com/v1", apiKey, fetch: nvidiaFetch });
-  return nvidia(process.env["NVIDIA_VISION_MODEL"]?.trim() || NVIDIA_VISION_DEFAULT);
+  const ids = [process.env["NVIDIA_VISION_MODEL"]?.trim(), ...NVIDIA_VISION_FALLBACKS].filter((m): m is string => !!m);
+  return [...new Set(ids)].map((id) => ({ id, model: nvidia(id) }));
 }
 
 /** Modelo de embeddings da NVIDIA que respondeu por último (evita testar os aposentados a cada lote). */
