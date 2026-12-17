@@ -4,12 +4,69 @@
 export type SystemId = "ordem" | "t20" | "outro";
 export type SheetKind = "character" | "npc" | "creature";
 
-export type Named = { name: string; description?: string };
+import type { AbilityTag, Element, Modifier } from "./ordem/types";
+
+export type Named = {
+  name: string;
+  description?: string;
+  /** categoria do poder (Ordem): Geral, Classe, Trilha, Origem, Paranormal */
+  tag?: AbilityTag;
+  element?: Element;
+  cost?: string;
+  /** modificações automáticas (Defesa, DT, acerto, perícias...) */
+  mods?: Modifier[];
+  /** automação ligada para este poder (padrão: ligada) */
+  active?: boolean;
+  /** de onde veio (ex.: "Trilha: Aniquilador") — usado para não duplicar automações */
+  source?: string;
+};
 /** bonus = total do teste; other = bônus extras (usado na ficha de T20 para recalcular o total). */
-export type Skill = { name: string; attribute?: string; grade?: string; bonus?: number; other?: number };
-export type Attack = { name: string; test?: string; damage?: string; critical?: string; range?: string };
-export type Ritual = Named & { circle?: number; cost?: string; element?: string };
-export type Item = { name: string; quantity?: number; weight?: number; category?: string; notes?: string };
+export type Skill = {
+  name: string;
+  attribute?: string;
+  grade?: string;
+  bonus?: number;
+  other?: number;
+};
+export type Attack = {
+  name: string;
+  test?: string;
+  damage?: string;
+  critical?: string;
+  range?: string;
+};
+export type RitualVersion = { cost?: number; damage?: string; text?: string; requires?: string };
+export type Ritual = Omit<Named, "element"> & {
+  circle?: number;
+  cost?: string;
+  element?: string;
+  execution?: string;
+  range?: string;
+  target?: string;
+  duration?: string;
+  resistance?: string;
+  /** dado de dano/cura (ex.: 3d6) */
+  damage?: string;
+  /** condição ou efeito quando não há dano */
+  condition?: string;
+  discente?: RitualVersion;
+  verdadeiro?: RitualVersion;
+};
+export type Item = {
+  name: string;
+  quantity?: number;
+  /** espaços ocupados (por unidade) */
+  weight?: number;
+  /** tipo: Arma, Munição, Proteção, Geral, Item Amaldiçoado */
+  category?: string;
+  notes?: string;
+  /** categoria do item de 0 a 4 (I-IV), usada nos limites da patente */
+  itemCategory?: number;
+  element?: Element;
+  mods?: Modifier[];
+  /** em uso / equipado (padrão: sim) — itens fora de uso não aplicam automações */
+  equipped?: boolean;
+};
 
 export type Sheet = {
   system: SystemId;
@@ -48,6 +105,10 @@ export type Sheet = {
   conditions?: string[] | undefined;
   partners?: Named[] | undefined;
   diary?: DiaryEntry[] | undefined;
+  /** automações ligadas na ficha (padrão: sim) */
+  automation?: boolean | undefined;
+  /** limite de espaços definido à mão (senão, calculado pela Força) */
+  spacesLimit?: number | undefined;
 };
 
 export type DiaryEntry = { title: string; text?: string; date?: string };
@@ -93,12 +154,17 @@ export const ATTRS: Record<SystemId, { key: string; label: string }[]> = {
 };
 
 // ---------- Ordem Paranormal ----------
-const OP_CLASSES: Record<string, { pv0: number; pvN: number; pe0: number; peN: number; san0: number; sanN: number }> = {
+const OP_CLASSES: Record<
+  string,
+  { pv0: number; pvN: number; pe0: number; peN: number; san0: number; sanN: number }
+> = {
   combatente: { pv0: 20, pvN: 4, pe0: 2, peN: 2, san0: 12, sanN: 3 },
   especialista: { pv0: 16, pvN: 3, pe0: 3, peN: 3, san0: 16, sanN: 4 },
   ocultista: { pv0: 12, pvN: 2, pe0: 4, peN: 4, san0: 20, sanN: 5 },
 };
-export const OP_NEX_VALUES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99];
+export const OP_NEX_VALUES = [
+  5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99,
+];
 const OP_GRADES = ["destreinado", "treinado", "veterano", "expert"];
 
 /** Nível equivalente ao NEX (5% = 1 ... 99% = 20). */
@@ -170,8 +236,14 @@ export function normalizeSheet(raw: unknown): Sheet {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const system = detectSystem(o["system"]);
   const kindRaw = norm(String(o["kind"] ?? ""));
-  const kind: SheetKind = kindRaw.includes("npc") ? "npc" : kindRaw.includes("criatura") || kindRaw.includes("creature") || kindRaw.includes("ameaca") ? "creature" : "character";
-  const attrsIn = (o["attributes"] && typeof o["attributes"] === "object" ? o["attributes"] : {}) as Record<string, unknown>;
+  const kind: SheetKind = kindRaw.includes("npc")
+    ? "npc"
+    : kindRaw.includes("criatura") || kindRaw.includes("creature") || kindRaw.includes("ameaca")
+      ? "creature"
+      : "character";
+  const attrsIn = (
+    o["attributes"] && typeof o["attributes"] === "object" ? o["attributes"] : {}
+  ) as Record<string, unknown>;
   const attributes: Record<string, number> = {};
   for (const { key } of ATTRS[system]) {
     const found = Object.entries(attrsIn).find(([k]) => k.toUpperCase().startsWith(key));
@@ -183,7 +255,11 @@ export function normalizeSheet(raw: unknown): Sheet {
     name: String(o["name"] ?? "Sem nome"),
     concept: o["concept"] ? String(o["concept"]) : undefined,
     level: num(o["level"] ?? o["nex"], system === "ordem" ? 5 : 1),
-    className: o["className"] ? String(o["className"]) : o["class"] ? String(o["class"]) : undefined,
+    className: o["className"]
+      ? String(o["className"])
+      : o["class"]
+        ? String(o["class"])
+        : undefined,
     trail: o["trail"] ? String(o["trail"]) : undefined,
     origin: o["origin"] ? String(o["origin"]) : undefined,
     race: o["race"] ? String(o["race"]) : undefined,
@@ -205,19 +281,27 @@ export function normalizeSheet(raw: unknown): Sheet {
     personality: o["personality"] ? String(o["personality"]) : undefined,
     history: o["history"] ? String(o["history"]) : undefined,
     notes: o["notes"] ? String(o["notes"]) : undefined,
-    image: typeof o["image"] === "string" && /^https?:\/\//.test(o["image"]) ? o["image"] : undefined,
+    image:
+      typeof o["image"] === "string" && /^https?:\/\//.test(o["image"]) ? o["image"] : undefined,
     gender: o["gender"] ? String(o["gender"]) : undefined,
     size: o["size"] ? String(o["size"]) : undefined,
     proficiencies: strList(o["proficiencies"]),
     conditions: strList(o["conditions"]),
     partners: o["partners"] ? arr<Named>(o["partners"]).filter((s) => s && s.name) : undefined,
     diary: o["diary"] ? arr<DiaryEntry>(o["diary"]).filter((s) => s && s.title) : undefined,
+    automation: o["automation"] === false ? false : undefined,
+    spacesLimit:
+      typeof o["spacesLimit"] === "number" && o["spacesLimit"] > 0 ? o["spacesLimit"] : undefined,
   };
 }
 
 function strList(v: unknown): string[] | undefined {
   if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
-  if (typeof v === "string" && v.trim()) return v.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  if (typeof v === "string" && v.trim())
+    return v
+      .split(/[,;]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
   return undefined;
 }
 
@@ -257,7 +341,10 @@ export function derivedStats(s: Sheet) {
  * Valida a ficha e corrige automaticamente o que for derivado das regras.
  * Fichas de criatura/NPC não recebem correção de recursos (podem seguir estatísticas livres).
  */
-export function validateSheet(input: Sheet, opts: { autoFix?: boolean } = {}): { sheet: Sheet; issues: Issue[] } {
+export function validateSheet(
+  input: Sheet,
+  opts: { autoFix?: boolean } = {},
+): { sheet: Sheet; issues: Issue[] } {
   const autoFix = opts.autoFix ?? true;
   const s: Sheet = JSON.parse(JSON.stringify(input));
   const issues: Issue[] = [];
@@ -265,39 +352,67 @@ export function validateSheet(input: Sheet, opts: { autoFix?: boolean } = {}): {
 
   if (s.system === "ordem") {
     if (!OP_NEX_VALUES.includes(s.level)) {
-      const fixed = OP_NEX_VALUES.reduce((a, b) => (Math.abs(b - s.level) < Math.abs(a - s.level) ? b : a));
-      issues.push({ level: "correção", message: `NEX ${s.level}% inválido; ajustado para ${fixed}%.` });
+      const fixed = OP_NEX_VALUES.reduce((a, b) =>
+        Math.abs(b - s.level) < Math.abs(a - s.level) ? b : a,
+      );
+      issues.push({
+        level: "correção",
+        message: `NEX ${s.level}% inválido; ajustado para ${fixed}%.`,
+      });
       s.level = fixed;
     }
     if (isPc) {
       if (!findClass(OP_CLASSES, s.className)) {
-        issues.push({ level: "erro", message: "Classe deve ser Combatente, Especialista ou Ocultista." });
+        issues.push({
+          level: "erro",
+          message: "Classe deve ser Combatente, Especialista ou Ocultista.",
+        });
       }
       const vals = Object.values(s.attributes);
       const max = s.level >= 20 ? 5 : 3;
       for (const [k, v] of Object.entries(s.attributes)) {
-        if (v > 5) issues.push({ level: "erro", message: `${k} ${v} acima do limite absoluto (5).` });
-        else if (s.level < 20 && v > 3) issues.push({ level: "erro", message: `${k} ${v} acima de 3 antes de NEX 20%.` });
+        if (v > 5)
+          issues.push({ level: "erro", message: `${k} ${v} acima do limite absoluto (5).` });
+        else if (s.level < 20 && v > 3)
+          issues.push({ level: "erro", message: `${k} ${v} acima de 3 antes de NEX 20%.` });
         if (v < 0) issues.push({ level: "erro", message: `${k} não pode ser negativo.` });
       }
       const zeros = vals.filter((v) => v === 0).length;
-      if (zeros > 1) issues.push({ level: "erro", message: "Apenas um atributo pode ser reduzido a 0." });
+      if (zeros > 1)
+        issues.push({ level: "erro", message: "Apenas um atributo pode ser reduzido a 0." });
       const total = vals.reduce((a, b) => a + b, 0);
       const budget = opAttrBudget(s.level) + (zeros === 1 ? 1 : 0);
-      if (total > budget) issues.push({ level: "erro", message: `Atributos somam ${total}, máximo para NEX ${s.level}% é ${budget}.` });
-      else if (total < budget) issues.push({ level: "aviso", message: `Atributos somam ${total}; ainda há ${budget - total} ponto(s) a distribuir.` });
+      if (total > budget)
+        issues.push({
+          level: "erro",
+          message: `Atributos somam ${total}, máximo para NEX ${s.level}% é ${budget}.`,
+        });
+      else if (total < budget)
+        issues.push({
+          level: "aviso",
+          message: `Atributos somam ${total}; ainda há ${budget - total} ponto(s) a distribuir.`,
+        });
       void max;
       for (const sk of s.skills) {
         if (sk.grade && !OP_GRADES.includes(norm(sk.grade))) {
-          issues.push({ level: "aviso", message: `Grau de perícia "${sk.grade}" desconhecido em ${sk.name}.` });
+          issues.push({
+            level: "aviso",
+            message: `Grau de perícia "${sk.grade}" desconhecido em ${sk.name}.`,
+          });
         }
-        if (norm(sk.grade) === "veterano" && s.level < 35) issues.push({ level: "erro", message: `${sk.name}: grau Veterano exige NEX 35%.` });
-        if (norm(sk.grade) === "expert" && s.level < 70) issues.push({ level: "erro", message: `${sk.name}: grau Expert exige NEX 70%.` });
+        if (norm(sk.grade) === "veterano" && s.level < 35)
+          issues.push({ level: "erro", message: `${sk.name}: grau Veterano exige NEX 35%.` });
+        if (norm(sk.grade) === "expert" && s.level < 70)
+          issues.push({ level: "erro", message: `${sk.name}: grau Expert exige NEX 70%.` });
       }
       for (const r of s.rituals) {
         const circle = num(r.circle, 1);
         const maxCircle = s.level >= 85 ? 4 : s.level >= 55 ? 3 : s.level >= 25 ? 2 : 1;
-        if (circle > maxCircle) issues.push({ level: "erro", message: `Ritual ${r.name} (${circle}º círculo) exige NEX maior.` });
+        if (circle > maxCircle)
+          issues.push({
+            level: "erro",
+            message: `Ritual ${r.name} (${circle}º círculo) exige NEX maior.`,
+          });
       }
     }
   }
@@ -305,24 +420,42 @@ export function validateSheet(input: Sheet, opts: { autoFix?: boolean } = {}): {
   if (s.system === "t20") {
     if (s.level < 1 || s.level > 20) {
       const fixed = Math.min(20, Math.max(1, Math.round(s.level)));
-      issues.push({ level: "correção", message: `Nível ${s.level} inválido; ajustado para ${fixed}.` });
+      issues.push({
+        level: "correção",
+        message: `Nível ${s.level} inválido; ajustado para ${fixed}.`,
+      });
       s.level = fixed;
     }
     if (isPc) {
-      if (!findClass(T20_CLASSES, s.className)) issues.push({ level: "aviso", message: `Classe "${s.className ?? "—"}" não reconhecida entre as classes básicas de Tormenta20.` });
+      if (!findClass(T20_CLASSES, s.className))
+        issues.push({
+          level: "aviso",
+          message: `Classe "${s.className ?? "—"}" não reconhecida entre as classes básicas de Tormenta20.`,
+        });
       if (!s.race) issues.push({ level: "aviso", message: "Raça não informada." });
       if (!s.origin) issues.push({ level: "aviso", message: "Origem não informada." });
       for (const [k, v] of Object.entries(s.attributes)) {
-        if (v < -2 || v > 10) issues.push({ level: "erro", message: `${k} ${v} fora de uma faixa plausível (-2 a +10).` });
+        if (v < -2 || v > 10)
+          issues.push({
+            level: "erro",
+            message: `${k} ${v} fora de uma faixa plausível (-2 a +10).`,
+          });
       }
     }
   }
 
   const d = derivedStats(s);
   if (isPc && autoFix) {
-    const fix = (label: string, p: { current: number; max: number } | undefined, expected: number | null) => {
+    const fix = (
+      label: string,
+      p: { current: number; max: number } | undefined,
+      expected: number | null,
+    ) => {
       if (!p || expected === null || p.max === expected) return;
-      issues.push({ level: "correção", message: `${label} máximo era ${p.max}; pelas regras é ${expected}.` });
+      issues.push({
+        level: "correção",
+        message: `${label} máximo era ${p.max}; pelas regras é ${expected}.`,
+      });
       p.max = expected;
       if (p.current > expected || p.current === 0) p.current = expected;
     };
@@ -331,7 +464,10 @@ export function validateSheet(input: Sheet, opts: { autoFix?: boolean } = {}): {
     fix("Sanidade", s.san, d.san);
     fix("PM", s.pm, d.pm);
     if (d.defense !== null && s.defense < d.defense) {
-      issues.push({ level: "aviso", message: `Defesa ${s.defense} abaixo do mínimo base (${d.defense}) — confira equipamento.` });
+      issues.push({
+        level: "aviso",
+        message: `Defesa ${s.defense} abaixo do mínimo base (${d.defense}) — confira equipamento.`,
+      });
     }
   }
   return { sheet: s, issues };

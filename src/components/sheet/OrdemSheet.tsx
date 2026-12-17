@@ -1,11 +1,75 @@
 // Ficha de Ordem Paranormal no estilo do C.R.I.S.: 3 colunas (resumo/vitais, perícias, abas).
 // Editável no lugar; quem chama cuida de salvar (a página salva automaticamente).
+// Automações: poderes e itens em uso somam bônus (Defesa, DT, acerto, perícias...) sem mexer nos valores digitados.
 
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Dices, Plus, Search, Shield, Sparkles, Swords } from "lucide-react";
-import { OP_NEX_VALUES, derivedStats, type Attack, type Item, type Named, type Ritual, type Sheet, type Skill } from "@/lib/sheets";
+import { useMemo, useState, type CSSProperties } from "react";
+import {
+  AlertTriangle,
+  Backpack,
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Dices,
+  Flame,
+  Plus,
+  RotateCcw,
+  Search,
+  Shield,
+  Sparkles,
+  Swords,
+  Zap,
+} from "lucide-react";
+import {
+  OP_NEX_VALUES,
+  derivedStats,
+  nexLevel,
+  type Attack,
+  type Item,
+  type Named,
+  type Ritual,
+  type Sheet,
+  type Skill,
+} from "@/lib/sheets";
 import { rollExpression, rollOrdemTest, type RollResult } from "@/lib/dice";
+import { OP_SKILLS } from "@/lib/ordem/skills";
+import {
+  ALL_POWERS,
+  CLASS_FEATURES,
+  ORIGINS,
+  PATENTS,
+  RITUAL_COST,
+  TRAILS,
+} from "@/lib/ordem/compendium";
+import { RITUALS } from "@/lib/ordem/rituals";
+import { CATEGORY_LABEL, ITEMS } from "@/lib/ordem/items";
+import { ABILITY_TAGS, MOD_TARGETS, type AbilityTag, type ModTarget } from "@/lib/ordem/types";
+
+const targetLabel = (t: ModTarget) =>
+  MOD_TARGETS.find((m) => m.key === t)?.label ?? t.replace(/^skill:|^attr:/, "");
+import {
+  ELEMENT_STYLE,
+  asElement,
+  computeEffective,
+  fold,
+  syncProgression,
+  type Effective,
+} from "@/lib/ordem/automation";
+import {
+  CompendiumPicker,
+  ElementChip,
+  ElementIcon,
+  ElementSelect,
+  ModChips,
+  ModsEditor,
+  Toggle,
+  type PickerEntry,
+} from "./OrdemParts";
 import { CharacterAvatar } from "./CharacterAvatar";
+
+export { OP_SKILLS };
 
 type Props = { s: Sheet; set: (patch: Partial<Sheet>) => void; readOnly?: boolean };
 
@@ -15,37 +79,6 @@ export const label = "text-[10px] font-semibold uppercase tracking-[0.14em] text
 
 // ---------------- Perícias ----------------
 
-export const OP_SKILLS: { name: string; attr: string; trained?: boolean; load?: boolean }[] = [
-  { name: "Acrobacia", attr: "AGI", load: true },
-  { name: "Adestramento", attr: "PRE", trained: true },
-  { name: "Artes", attr: "PRE", trained: true },
-  { name: "Atletismo", attr: "FOR" },
-  { name: "Atualidades", attr: "INT" },
-  { name: "Ciências", attr: "INT", trained: true },
-  { name: "Crime", attr: "AGI", trained: true, load: true },
-  { name: "Diplomacia", attr: "PRE" },
-  { name: "Enganação", attr: "PRE" },
-  { name: "Fortitude", attr: "VIG" },
-  { name: "Furtividade", attr: "AGI", load: true },
-  { name: "Iniciativa", attr: "AGI" },
-  { name: "Intimidação", attr: "PRE" },
-  { name: "Intuição", attr: "PRE" },
-  { name: "Investigação", attr: "INT" },
-  { name: "Luta", attr: "FOR" },
-  { name: "Medicina", attr: "INT" },
-  { name: "Ocultismo", attr: "INT", trained: true },
-  { name: "Percepção", attr: "PRE" },
-  { name: "Pilotagem", attr: "AGI", trained: true },
-  { name: "Pontaria", attr: "AGI" },
-  { name: "Profissão", attr: "INT", trained: true },
-  { name: "Reflexos", attr: "AGI" },
-  { name: "Religião", attr: "PRE", trained: true },
-  { name: "Sobrevivência", attr: "INT" },
-  { name: "Tática", attr: "INT", trained: true },
-  { name: "Tecnologia", attr: "INT", trained: true },
-  { name: "Vontade", attr: "PRE" },
-];
-
 const GRADES = [
   { key: "Destreinado", value: 0 },
   { key: "Treinado", value: 5 },
@@ -53,37 +86,50 @@ const GRADES = [
   { key: "Expert", value: 15 },
 ];
 
-const fold = (t: string) =>
-  t
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .trim();
-
 function gradeValue(grade?: string) {
   const g = fold(grade ?? "");
   return GRADES.find((x) => fold(x.key) === g)?.value ?? 0;
 }
 
-/** Linha da tabela de perícias: dados salvos (se houver) + padrão do sistema. */
-function skillRows(skills: Skill[]) {
+/** Linha da tabela de perícias: dados salvos (se houver) + padrão do sistema + automações. */
+function skillRows(skills: Skill[], eff: Effective) {
   const byName = new Map(skills.map((sk) => [fold(sk.name), sk]));
+  const row = (
+    name: string,
+    attr: string,
+    saved: Skill | undefined,
+    extra: { trained?: boolean; load?: boolean } = {},
+  ) => {
+    const training = gradeValue(saved?.grade);
+    const stored = saved?.bonus ?? training;
+    const auto = eff.skillBonus(name);
+    return {
+      name,
+      attr,
+      ...extra,
+      training,
+      other: stored - training,
+      stored,
+      auto,
+      total: stored + auto,
+      grade: saved?.grade ?? "Destreinado",
+    };
+  };
   const rows = OP_SKILLS.map((base) => {
     const saved = byName.get(fold(base.name));
-    const training = gradeValue(saved?.grade);
-    const total = saved?.bonus ?? training;
-    return { ...base, attr: saved?.attribute?.toUpperCase() || base.attr, training, other: total - training, total, grade: saved?.grade ?? "Destreinado" };
+    return row(base.name, saved?.attribute?.toUpperCase() || base.attr, saved, {
+      ...(base.trained ? { trained: true } : {}),
+      ...(base.load ? { load: true } : {}),
+    });
   });
-  // Perícias extras salvas que não estão na lista padrão (ex.: "Profissão (Advogado)")
   const known = new Set(OP_SKILLS.map((b) => fold(b.name)));
-  for (const sk of skills) {
-    if (known.has(fold(sk.name))) continue;
-    const training = gradeValue(sk.grade);
-    const total = sk.bonus ?? training;
-    rows.push({ name: sk.name, attr: (sk.attribute ?? "INT").toUpperCase(), training, other: total - training, total, grade: sk.grade ?? "Destreinado" });
-  }
+  for (const sk of skills)
+    if (!known.has(fold(sk.name)))
+      rows.push(row(sk.name, (sk.attribute ?? "INT").toUpperCase(), sk));
   return rows;
 }
+
+const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 // ---------------- Peças visuais ----------------
 
@@ -95,7 +141,12 @@ const ATTR_POS: Record<string, { x: number; y: number; label: string }> = {
   FOR: { x: 15, y: 39, label: "Força" },
 };
 
-function AttributeDiagram({ s, set, onRoll }: Props & { onRoll: (attr: string) => void }) {
+function AttributeDiagram({
+  s,
+  set,
+  eff,
+  onRoll,
+}: Props & { eff: Effective; onRoll: (attr: string) => void }) {
   const keys = Object.keys(ATTR_POS);
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[300px] select-none">
@@ -106,7 +157,13 @@ function AttributeDiagram({ s, set, onRoll }: Props & { onRoll: (attr: string) =
             <stop offset="100%" stopColor="transparent" />
           </radialGradient>
         </defs>
-        <circle cx="50" cy="50" r="30" fill="url(#core)" />
+        <circle
+          cx="50"
+          cy="50"
+          r="30"
+          fill="url(#core)"
+          className="animate-pulse [animation-duration:4s]"
+        />
         <polygon
           points={keys.map((k) => `${ATTR_POS[k]!.x},${ATTR_POS[k]!.y}`).join(" ")}
           fill="none"
@@ -114,29 +171,73 @@ function AttributeDiagram({ s, set, onRoll }: Props & { onRoll: (attr: string) =
           strokeWidth="0.6"
         />
         {keys.map((k) => (
-          <line key={k} x1="50" y1="50" x2={ATTR_POS[k]!.x} y2={ATTR_POS[k]!.y} stroke="oklch(0.56 0.2 22 / 0.35)" strokeWidth="0.5" />
+          <line
+            key={k}
+            x1="50"
+            y1="50"
+            x2={ATTR_POS[k]!.x}
+            y2={ATTR_POS[k]!.y}
+            stroke="oklch(0.56 0.2 22 / 0.35)"
+            strokeWidth="0.5"
+          />
         ))}
-        <circle cx="50" cy="50" r="15" fill="oklch(0.13 0 0)" stroke="oklch(0.56 0.2 22 / 0.7)" strokeWidth="0.8" />
-        <circle cx="50" cy="50" r="17.5" fill="none" stroke="oklch(1 0 0 / 0.1)" strokeWidth="0.4" strokeDasharray="1 1.5" />
+        <circle
+          cx="50"
+          cy="50"
+          r="15"
+          fill="oklch(0.13 0 0)"
+          stroke="oklch(0.56 0.2 22 / 0.7)"
+          strokeWidth="0.8"
+        />
+        <circle
+          cx="50"
+          cy="50"
+          r="17.5"
+          fill="none"
+          stroke="oklch(1 0 0 / 0.1)"
+          strokeWidth="0.4"
+          strokeDasharray="1 1.5"
+          className="origin-center animate-[spin_40s_linear_infinite]"
+        />
       </svg>
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center font-display text-[11px] font-bold tracking-[0.16em] text-foreground">
         ATRIBUTOS
       </div>
       {keys.map((k) => {
         const p = ATTR_POS[k]!;
+        const bonus = (eff.attributes[k] ?? 0) - (s.attributes[k] ?? 0);
         return (
-          <div key={k} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${p.x}%`, top: `${p.y}%` }}>
-            <div className="group flex size-[74px] flex-col items-center justify-center rounded-full border border-white/15 bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-colors hover:border-primary/70">
+          <div
+            key={k}
+            className="absolute -translate-x-1/2 -translate-y-1/2"
+            style={{ left: `${p.x}%`, top: `${p.y}%` }}
+          >
+            <div className="group relative flex size-[74px] flex-col items-center justify-center rounded-full border border-white/15 bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-all hover:scale-105 hover:border-primary/70 hover:shadow-[0_0_0_4px_oklch(0.115_0_0),0_0_18px_oklch(0.56_0.2_22/0.35)]">
               <input
                 type="number"
                 aria-label={p.label}
                 className="w-12 bg-transparent text-center font-display text-2xl font-bold leading-none text-foreground focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                 value={s.attributes[k] ?? 0}
-                onChange={(e) => set({ attributes: { ...s.attributes, [k]: Number(e.target.value) } })}
+                onChange={(e) =>
+                  set({ attributes: { ...s.attributes, [k]: Number(e.target.value) } })
+                }
               />
-              <button type="button" onClick={() => onRoll(k)} className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-muted-foreground hover:text-primary" title={`Rolar ${p.label}`}>
+              <button
+                type="button"
+                onClick={() => onRoll(k)}
+                className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-muted-foreground hover:text-primary"
+                title={`Rolar ${p.label}`}
+              >
                 {k}
               </button>
+              {bonus !== 0 && (
+                <span
+                  className="absolute -right-1 -top-1 rounded-full border border-primary/50 bg-primary/25 px-1.5 text-[10px] font-bold text-primary"
+                  title="Bônus das automações"
+                >
+                  {signed(bonus)}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -149,28 +250,54 @@ function AttributeDiagram({ s, set, onRoll }: Props & { onRoll: (attr: string) =
 function ResourceBar({
   title,
   pool,
+  bonus = 0,
   color,
   onChange,
 }: {
   title: string;
   pool: { current: number; max: number };
+  bonus?: number;
   color: string;
   onChange: (p: { current: number; max: number }) => void;
 }) {
-  const pct = pool.max > 0 ? Math.max(0, Math.min(100, (pool.current / pool.max) * 100)) : 0;
-  const bump = (d: number) => onChange({ ...pool, current: Math.max(0, Math.min(pool.max, pool.current + d)) });
-  const btn = "flex size-7 items-center justify-center rounded-md text-foreground/80 transition-colors hover:bg-white/10 hover:text-foreground";
+  const max = pool.max + bonus;
+  const pct = max > 0 ? Math.max(0, Math.min(100, (pool.current / max) * 100)) : 0;
+  const bump = (d: number) =>
+    onChange({ ...pool, current: Math.max(0, Math.min(max, pool.current + d)) });
+  const btn =
+    "flex size-7 items-center justify-center rounded-md text-foreground/80 transition-colors hover:bg-white/10 hover:text-foreground";
   return (
     <div>
-      <div className={`${label} mb-1.5 text-center`}>{title}</div>
+      <div className={`${label} mb-1.5 flex items-center justify-center gap-1.5`}>
+        {title}
+        {bonus !== 0 && (
+          <span className="rounded bg-primary/15 px-1 text-[9px] text-primary">
+            {signed(bonus)} auto
+          </span>
+        )}
+      </div>
       <div className="relative flex h-9 items-center overflow-hidden rounded-lg border border-white/10 bg-black/40">
-        <div className="absolute inset-y-0 left-0 transition-[width] duration-500 ease-out" style={{ width: `${pct}%`, background: color }} />
+        <div
+          className="absolute inset-y-0 left-0 transition-[width] duration-500 ease-out"
+          style={{ width: `${pct}%`, background: color }}
+        />
+        <div className="absolute inset-y-0 left-0 w-full bg-[linear-gradient(90deg,transparent,oklch(1_0_0/0.06),transparent)] bg-[length:200%_100%] animate-[shimmer_3s_linear_infinite]" />
         <div className="relative z-10 flex w-full items-center justify-between px-1">
           <div className="flex">
-            <button type="button" className={btn} onClick={() => bump(-5)} aria-label={`${title} −5`}>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => bump(-5)}
+              aria-label={`${title} −5`}
+            >
               <ChevronsLeft className="size-4" />
             </button>
-            <button type="button" className={btn} onClick={() => bump(-1)} aria-label={`${title} −1`}>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => bump(-1)}
+              aria-label={`${title} −1`}
+            >
               <ChevronLeft className="size-4" />
             </button>
           </div>
@@ -187,15 +314,25 @@ function ResourceBar({
               type="number"
               aria-label={`${title} máximo`}
               className="w-10 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-              value={pool.max}
-              onChange={(e) => onChange({ ...pool, max: Number(e.target.value) })}
+              value={max}
+              onChange={(e) => onChange({ ...pool, max: Number(e.target.value) - bonus })}
             />
           </div>
           <div className="flex">
-            <button type="button" className={btn} onClick={() => bump(1)} aria-label={`${title} +1`}>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => bump(1)}
+              aria-label={`${title} +1`}
+            >
               <ChevronRight className="size-4" />
             </button>
-            <button type="button" className={btn} onClick={() => bump(5)} aria-label={`${title} +5`}>
+            <button
+              type="button"
+              className={btn}
+              onClick={() => bump(5)}
+              aria-label={`${title} +5`}
+            >
               <ChevronsRight className="size-4" />
             </button>
           </div>
@@ -214,6 +351,10 @@ export function ExpandCard({
   onRemove,
   actions,
   defaultOpen,
+  style,
+  icon,
+  headerRight,
+  dim,
 }: {
   title: string;
   chips?: (string | undefined | false)[];
@@ -222,34 +363,64 @@ export function ExpandCard({
   onRemove: () => void;
   actions?: React.ReactNode;
   defaultOpen?: boolean;
+  style?: CSSProperties | undefined;
+  icon?: React.ReactNode;
+  headerRight?: React.ReactNode;
+  dim?: boolean;
 }) {
   const [open, setOpen] = useState(!!defaultOpen);
   const [editing, setEditing] = useState(!!defaultOpen && !title);
   return (
-    <div className={`rounded-xl border bg-card/70 transition-colors ${open ? "border-white/15" : "border-border hover:border-white/15"}`}>
-      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
-        <ChevronDown className={`size-4 shrink-0 text-primary transition-transform duration-200 ${open ? "" : "-rotate-90"}`} />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{title || "Sem nome"}</span>
-        <span className="hidden shrink-0 gap-1.5 sm:flex">
-          {chips
-            ?.filter((c): c is string => !!c)
-            .map((c) => (
-              <span key={c} className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                {c}
-              </span>
-            ))}
-        </span>
-      </button>
+    <div
+      style={style}
+      className={`animate-rise rounded-xl border bg-card/70 transition-all duration-200 ${open ? "border-white/15 shadow-[0_8px_30px_-12px_oklch(0_0_0/0.8)]" : "border-border hover:-translate-y-px hover:border-white/20"} ${dim ? "opacity-60" : ""}`}
+    >
+      <div className="flex w-full items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <ChevronDown
+            className={`size-4 shrink-0 text-primary transition-transform duration-200 ${open ? "" : "-rotate-90"}`}
+          />
+          {icon}
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+            {title || "Sem nome"}
+          </span>
+          <span className="hidden shrink-0 gap-1.5 sm:flex">
+            {chips
+              ?.filter((c): c is string => !!c)
+              .map((c) => (
+                <span
+                  key={c}
+                  className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  {c}
+                </span>
+              ))}
+          </span>
+        </button>
+        {headerRight}
+      </div>
       {open && (
-        <div className="animate-rise border-t border-border px-4 pb-4 pt-3">
+        <div className="animate-rise border-t border-white/10 px-4 pb-4 pt-3">
           {editing ? editor : children}
-          <div className="mt-3 flex items-center gap-3 text-xs">
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
             {actions}
             <span className="flex-1" />
-            <button type="button" onClick={onRemove} className="text-muted-foreground hover:text-destructive">
+            <button
+              type="button"
+              onClick={onRemove}
+              className="text-muted-foreground hover:text-destructive"
+            >
               Remover
             </button>
-            <button type="button" onClick={() => setEditing(!editing)} className="font-semibold text-primary hover:underline">
+            <button
+              type="button"
+              onClick={() => setEditing(!editing)}
+              className="font-semibold text-primary hover:underline"
+            >
               {editing ? "Concluir" : "Editar"}
             </button>
           </div>
@@ -260,37 +431,134 @@ export function ExpandCard({
 }
 
 export const Prose = ({ text }: { text?: string | undefined }) =>
-  text ? <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/85">{text}</p> : <p className="text-sm text-muted-foreground">Sem descrição.</p>;
+  text ? (
+    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/85">{text}</p>
+  ) : (
+    <p className="text-sm text-muted-foreground">Sem descrição.</p>
+  );
 
-export function TextField({ l, value, onChange, area, type }: { l: string; value?: string | number | undefined; onChange: (v: string) => void; area?: boolean; type?: string }) {
+export function TextField({
+  l,
+  value,
+  onChange,
+  area,
+  type,
+  list,
+}: {
+  l: string;
+  value?: string | number | undefined;
+  onChange: (v: string) => void;
+  area?: boolean;
+  type?: string;
+  list?: string;
+}) {
   return (
     <label className="block min-w-0">
       <span className={label}>{l}</span>
       {area ? (
-        <textarea rows={4} className={`${field} resize-y leading-relaxed`} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+        <textarea
+          rows={4}
+          className={`${field} resize-y leading-relaxed`}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+        />
       ) : (
-        <input type={type ?? "text"} className={field} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+        <input
+          type={type ?? "text"}
+          list={list}
+          className={field}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+        />
       )}
     </label>
   );
 }
 
+function SelectField({
+  l,
+  value,
+  options,
+  onChange,
+}: {
+  l: string;
+  value?: string | undefined;
+  options: { v: string; l: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block min-w-0">
+      <span className={label}>{l}</span>
+      <select
+        className={`${field} [&>option]:bg-card`}
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((o) => (
+          <option key={o.v} value={o.v}>
+            {o.l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const EXECUTIONS = ["livre", "movimento", "padrão", "completa", "reação"];
+const ITEM_KINDS = ["Arma", "Munição", "Proteção", "Geral", "Item Amaldiçoado"];
+
+function elementCardStyle(el?: string): CSSProperties | undefined {
+  const e = asElement(el);
+  if (!e) return undefined;
+  const st = ELEMENT_STYLE[e];
+  return { background: st.bg, borderColor: st.border };
+}
+
+/** Custo em PE de um ritual: o informado na ficha ou o padrão do círculo. */
+function ritualBaseCost(r: Ritual) {
+  const n = Number.parseInt(String(r.cost ?? "").replace(/\D+/g, ""), 10);
+  return Number.isFinite(n) && n > 0 ? n : (RITUAL_COST[r.circle ?? 1] ?? 1);
+}
+
+/** Primeiro dado de uma expressão "1d6/1d8" (armas com dano alternativo). */
+const firstDamage = (d?: string) => (d ?? "").split("/")[0]!.trim();
+
 // ---------------- Ficha ----------------
 
 type Tab = "combate" | "habilidades" | "rituais" | "inventario" | "descricao";
+type Picker = "poderes" | "rituais" | "itens" | null;
 
 export function OrdemSheet({ s, set, readOnly }: Props) {
   const [tab, setTab] = useState<Tab>("combate");
   const [filter, setFilter] = useState("");
-  const [roll, setRoll] = useState<RollResult | null>(null);
+  const [tagFilter, setTagFilter] = useState<AbilityTag | "Todos">("Todos");
+  const [roll, setRoll] = useState<(RollResult & { crit?: boolean }) | null>(null);
+  const [rollKey, setRollKey] = useState(0);
   const [freeRoll, setFreeRoll] = useState("");
+  const [picker, setPicker] = useState<Picker>(null);
   const [newIndex, setNewIndex] = useState<{ key: string; i: number } | null>(null);
-  const d = useMemo(() => derivedStats(s), [s]);
-  const rows = useMemo(() => skillRows(s.skills), [s.skills]);
-  const ritualDC = 10 + (d.peLimit ?? 0) + (s.attributes["PRE"] ?? 0);
+  const eff = useMemo(() => computeEffective(s), [s]);
+  const d = useMemo(() => derivedStats({ ...s, attributes: eff.attributes }), [s, eff]);
+  const rows = useMemo(() => skillRows(s.skills, eff), [s.skills, eff]);
+  const automation = s.automation !== false;
+  const PRE = eff.attributes["PRE"] ?? 0;
+  const peTurn = (d.peLimit ?? 0) + eff.get("peTurn");
+  const ritualDC = 10 + (d.peLimit ?? 0) + PRE + eff.get("dt");
+  const defense = s.defense + eff.get("defense");
 
   const pe = s.pe ?? { current: 0, max: 0 };
   const san = s.san ?? { current: 0, max: 0 };
+
+  const show = (r: RollResult & { crit?: boolean }) => {
+    setRoll(r);
+    setRollKey((k) => k + 1);
+  };
+
+  /** Atualiza e, com automação ligada, completa poderes de classe/trilha/origem do NEX atual. */
+  function upd(patch: Partial<Sheet>) {
+    const sync = syncProgression({ ...s, ...patch });
+    set(sync ? { ...patch, ...sync } : patch);
+  }
 
   function updateSkill(name: string, patch: { grade?: string; other?: number; attr?: string }) {
     const row = rows.find((r) => r.name === name)!;
@@ -303,30 +571,248 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     set({ skills: keep ? [...rest, { name, attribute: attr, grade, bonus: total }] : rest });
   }
 
-  function rollSkill(name: string, attr: string, bonus: number) {
-    setRoll(rollOrdemTest(name, s.attributes[attr] ?? 0, bonus));
-  }
+  const rollSkill = (name: string, attr: string, bonus: number) =>
+    show(rollOrdemTest(name, eff.attributes[attr] ?? 0, bonus));
 
-  const listOf = <K extends "abilities" | "rituals" | "attacks" | "inventory">(k: K) => s[k] as Sheet[K];
-  function patchItem<K extends "abilities" | "rituals" | "attacks" | "inventory">(k: K, i: number, patch: Record<string, unknown>) {
-    set({ [k]: (s[k] as unknown[]).map((x, j) => (j === i ? { ...(x as object), ...patch } : x)) } as Partial<Sheet>);
+  const listOf = <K extends "abilities" | "rituals" | "attacks" | "inventory">(k: K) =>
+    s[k] as Sheet[K];
+  function patchItem<K extends "abilities" | "rituals" | "attacks" | "inventory">(
+    k: K,
+    i: number,
+    patch: Record<string, unknown>,
+  ) {
+    set({
+      [k]: (s[k] as unknown[]).map((x, j) => (j === i ? { ...(x as object), ...patch } : x)),
+    } as Partial<Sheet>);
   }
   function removeItem(k: "abilities" | "rituals" | "attacks" | "inventory", i: number) {
     set({ [k]: (s[k] as unknown[]).filter((_, j) => j !== i) } as Partial<Sheet>);
   }
-  function addItem(k: "abilities" | "rituals" | "attacks" | "inventory", base: Record<string, unknown> = {}) {
+  function addItem(
+    k: "abilities" | "rituals" | "attacks" | "inventory",
+    base: Record<string, unknown> = {},
+  ) {
     setNewIndex({ key: k, i: (s[k] as unknown[]).length });
     set({ [k]: [...(s[k] as unknown[]), { name: "", ...base }] } as Partial<Sheet>);
     setFilter("");
   }
   const matches = (t: string) => !filter || fold(t).includes(fold(filter));
 
-  function cast(r: Ritual) {
-    const cost = Number.parseInt(String(r.cost ?? "").replace(/\D+/g, ""), 10) || 0;
-    if (cost > 0) set({ pe: { ...pe, current: Math.max(0, pe.current - cost) } });
-    const dice = /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(r.description ?? "")?.[1];
-    setRoll(dice ? rollExpression(dice.replace(/\s+/g, ""), `${r.name}${cost ? ` (−${cost} PE)` : ""}`) : { label: `${r.name} conjurado${cost ? ` (−${cost} PE)` : ""}`, detail: "", total: null });
+  function cast(r: Ritual, version?: "discente" | "verdadeiro") {
+    const extra = version ? (r[version]?.cost ?? 0) : 0;
+    const cost = Math.max(0, ritualBaseCost(r) + extra + eff.get("ritualCost"));
+    if (cost > peTurn && peTurn > 0) {
+      show({
+        label: `${r.name}: custa ${cost} PE, acima do seu limite por turno (${peTurn}).`,
+        detail: "",
+        total: null,
+      });
+      return;
+    }
+    set({ pe: { ...pe, current: Math.max(0, pe.current - cost) } });
+    const vName =
+      version === "discente" ? " (Discente)" : version === "verdadeiro" ? " (Verdadeiro)" : "";
+    const dmg =
+      (version && r[version]?.damage) ||
+      r.damage ||
+      /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(r.description ?? "")?.[1];
+    const condition = (version && r[version]?.text) || r.condition;
+    const head = `${r.name}${vName} — −${cost} PE · DT ${ritualDC}${r.resistance ? ` (${r.resistance})` : ""}`;
+    show(
+      dmg
+        ? rollExpression(dmg.replace(/\s+/g, ""), head)
+        : { label: head, detail: condition ?? "Ritual conjurado.", total: null },
+    );
   }
+
+  function attack(a: Attack) {
+    const sk = rows.find((r) => fold(r.name) === fold(a.test ?? ""));
+    const bonus = (sk?.total ?? 0) + eff.get("attack");
+    const res = sk
+      ? rollOrdemTest(`${a.name} (${sk.name})`, eff.attributes[sk.attr] ?? 0, bonus)
+      : rollExpression(a.test ?? "1d20", a.name);
+    // Margem de ameaça: "19", "19/x3" ou "x3" (20). Automação soma na margem.
+    const m = /^(\d+)/.exec(a.critical ?? "");
+    const margin = (m ? Number(m[1]) : 20) - eff.get("critMargin");
+    const kept = Number(/→ (\d+)/.exec(res.detail)?.[1] ?? 0);
+    show({
+      ...res,
+      crit: kept >= margin,
+      label: `${res.label}${kept >= margin ? " · AMEAÇA DE CRÍTICO" : ""}`,
+    });
+  }
+
+  function rollDamage(a: Attack, crit = false) {
+    const base = firstDamage(a.damage);
+    const mult = Number(/x(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult");
+    const flat = eff.get("damage");
+    const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
+    const expr = crit && dice ? `${Number(dice[1]) * mult}d${dice[2]}${dice[3]}` : base;
+    show(
+      rollExpression(
+        `${expr}${flat ? (flat > 0 ? `+${flat}` : `${flat}`) : ""}`,
+        `Dano${crit ? ` crítico (x${mult})` : ""} — ${a.name}`,
+      ),
+    );
+  }
+
+  // ---- compêndio ----
+  const ownedPowers = useMemo(() => new Set(s.abilities.map((a) => fold(a.name))), [s.abilities]);
+  const ownedRituals = useMemo(() => new Set(s.rituals.map((a) => fold(a.name))), [s.rituals]);
+  const ownedItems = useMemo(() => new Set(s.inventory.map((a) => fold(a.name))), [s.inventory]);
+
+  const powerEntries: PickerEntry[] = useMemo(
+    () =>
+      ALL_POWERS.map((p, i) => ({
+        key: String(i),
+        name: p.name,
+        group: ABILITY_TAGS.find((t) => t.key === p.tag)!.label,
+        subtitle:
+          [p.className, p.prereq && `Pré-requisito: ${p.prereq}`].filter(Boolean).join(" · ") ||
+          undefined,
+        summary: p.summary,
+        element: p.element,
+        chips: [p.mods?.length ? "automático" : undefined],
+      })),
+    [],
+  );
+  const ritualEntries: PickerEntry[] = useMemo(
+    () =>
+      RITUALS.map((r, i) => ({
+        key: String(i),
+        name: r.name,
+        group: `${r.circle}º círculo`,
+        subtitle: [r.elements.join(" / "), r.execution, r.range, r.duration]
+          .filter(Boolean)
+          .join(" · "),
+        summary: r.summary,
+        element: r.elements[0],
+        chips: [`${RITUAL_COST[r.circle]} PE`, r.damage],
+      })),
+    [],
+  );
+  const itemEntries: PickerEntry[] = useMemo(
+    () =>
+      ITEMS.map((it, i) => ({
+        key: String(i),
+        name: it.name,
+        group:
+          it.kind === "Amaldiçoado"
+            ? "Amaldiçoados"
+            : it.kind === "Modificação"
+              ? "Modificações"
+              : it.kind === "Arma"
+                ? "Armas"
+                : it.kind === "Proteção"
+                  ? "Proteções"
+                  : it.kind === "Munição"
+                    ? "Munições"
+                    : "Gerais",
+        subtitle: [it.group, `Categoria ${CATEGORY_LABEL[it.category]}`, `${it.spaces} esp.`]
+          .filter(Boolean)
+          .join(" · "),
+        summary: it.damage
+          ? `Dano ${it.damage} · Crítico ${it.critical} · Alcance ${it.range} · Tipo ${it.damageType}`
+          : it.summary,
+        element: it.element,
+      })),
+    [],
+  );
+
+  function pickPower(key: string) {
+    const p = ALL_POWERS[Number(key)]!;
+    if (ownedPowers.has(fold(p.name))) return;
+    set({
+      abilities: [
+        ...s.abilities,
+        {
+          name: p.name,
+          description: p.summary,
+          tag: p.tag,
+          ...(p.element ? { element: p.element } : {}),
+          ...(p.mods ? { mods: p.mods } : {}),
+        },
+      ],
+    });
+  }
+  function pickRitual(key: string) {
+    const r = RITUALS[Number(key)]!;
+    if (ownedRituals.has(fold(r.name))) return;
+    const ritual: Ritual = {
+      name: r.name,
+      circle: r.circle,
+      element: r.elements[0] ?? "Medo",
+      cost: `${RITUAL_COST[r.circle]} PE`,
+      execution: r.execution,
+      description: r.summary,
+      ...(r.range ? { range: r.range } : {}),
+      ...(r.target ? { target: r.target } : {}),
+      ...(r.duration ? { duration: r.duration } : {}),
+      ...(r.resistance ? { resistance: r.resistance } : {}),
+      ...(r.damage ? { damage: r.damage } : {}),
+      ...(r.discente
+        ? {
+            discente: {
+              cost: r.discente.cost,
+              ...(r.discente.damage ? { damage: r.discente.damage } : {}),
+              ...(r.discente.requires ? { requires: r.discente.requires } : {}),
+            },
+          }
+        : {}),
+      ...(r.verdadeiro
+        ? {
+            verdadeiro: {
+              cost: r.verdadeiro.cost,
+              ...(r.verdadeiro.damage ? { damage: r.verdadeiro.damage } : {}),
+              ...(r.verdadeiro.requires ? { requires: r.verdadeiro.requires } : {}),
+            },
+          }
+        : {}),
+    };
+    set({ rituals: [...s.rituals, ritual] });
+  }
+  function pickItem(key: string) {
+    const it = ITEMS[Number(key)]!;
+    const item: Item = {
+      name: it.name,
+      quantity: 1,
+      weight: it.spaces,
+      itemCategory: it.category,
+      category:
+        it.kind === "Amaldiçoado"
+          ? "Item Amaldiçoado"
+          : it.kind === "Modificação"
+            ? "Geral"
+            : it.kind,
+      ...(it.summary ? { notes: it.summary } : {}),
+      ...(it.element ? { element: it.element } : {}),
+      ...(it.mods ? { mods: it.mods } : {}),
+    };
+    const patch: Partial<Sheet> = { inventory: [...s.inventory, item] };
+    if (it.kind === "Arma") {
+      const ranged = it.range && it.range !== "—";
+      patch.attacks = [
+        ...s.attacks,
+        {
+          name: it.name,
+          test: ranged && !/Faca|Lança|Machadinha/.test(it.name) ? "Pontaria" : "Luta",
+          damage: it.damage ?? "",
+          critical: it.critical ?? "",
+          ...(ranged ? { range: it.range! } : {}),
+        },
+      ];
+    }
+    set(patch);
+  }
+
+  // ---- inventário / patente ----
+  const patent = PATENTS.find((p) => fold(p.name) === fold(s.patent ?? ""));
+  const catCount = [1, 2, 3, 4].map((c) =>
+    s.inventory
+      .filter((it) => (it.itemCategory ?? 0) === c)
+      .reduce((t, it) => t + Math.max(1, it.quantity ?? 1), 0),
+  );
+  const overloaded = eff.spaces.used > eff.spaces.limit;
 
   const tabs: { k: Tab; l: string }[] = [
     { k: "combate", l: "Combate" },
@@ -336,29 +822,109 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     { k: "descricao", l: "Descrição" },
   ];
 
+  const classKey = Object.keys(CLASS_FEATURES).find((c) =>
+    fold(s.className ?? "").includes(fold(c)),
+  );
+  const trailOptions = TRAILS.filter((t) => !classKey || t.className === classKey);
+
+  // Habilidades agrupadas pela tag (ordem do C.R.I.S.)
+  const abilityGroups = useMemo(() => {
+    const withIdx = s.abilities.map((a, i) => ({ a, i }));
+    const groups = ABILITY_TAGS.map((t) => ({
+      key: t.key as AbilityTag | "Outros",
+      label: t.label,
+      list: withIdx.filter(({ a }) => a.tag === t.key),
+    }));
+    groups.push({
+      key: "Outros",
+      label: "Outras habilidades",
+      list: withIdx.filter(({ a }) => !a.tag || !ABILITY_TAGS.some((t) => t.key === a.tag)),
+    });
+    return groups;
+  }, [s.abilities]);
+
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(300px,1fr)_minmax(340px,1.05fr)_minmax(340px,1.25fr)]">
+      <datalist id="op-origins">
+        {ORIGINS.map((o) => (
+          <option key={o.name} value={o.name} />
+        ))}
+      </datalist>
+      <datalist id="op-classes">
+        {Object.keys(CLASS_FEATURES).map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      <datalist id="op-trails">
+        {trailOptions.map((t) => (
+          <option key={t.name} value={t.name} />
+        ))}
+      </datalist>
+      <datalist id="op-patents">
+        {PATENTS.map((p) => (
+          <option key={p.name} value={p.name} />
+        ))}
+      </datalist>
+
       {/* ---------- Coluna 1: identidade e vitais ---------- */}
       <section className="space-y-5 rounded-2xl border border-border bg-card/50 p-5">
         <div className="flex items-start gap-4">
-          <CharacterAvatar name={s.name} image={s.image} className="size-24" onChange={readOnly ? undefined : (image) => set({ image })} />
+          <CharacterAvatar
+            name={s.name}
+            image={s.image}
+            className="size-24"
+            onChange={readOnly ? undefined : (image) => set({ image })}
+          />
           <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-2">
             <div className="col-span-2">
               <span className={label}>Personagem</span>
-              <input className={`${field} font-display text-lg font-bold`} value={s.name} onChange={(e) => set({ name: e.target.value })} />
+              <input
+                className={`${field} font-display text-lg font-bold`}
+                value={s.name}
+                onChange={(e) => set({ name: e.target.value })}
+              />
             </div>
-            <TextField l="Origem" value={s.origin} onChange={(v) => set({ origin: v })} />
-            <TextField l="Classe" value={s.className} onChange={(v) => set({ className: v })} />
-            <TextField l="Trilha" value={s.trail} onChange={(v) => set({ trail: v })} />
-            <TextField l="Patente" value={s.patent} onChange={(v) => set({ patent: v })} />
+            <TextField
+              l="Origem"
+              list="op-origins"
+              value={s.origin}
+              onChange={(v) => upd({ origin: v })}
+            />
+            <TextField
+              l="Classe"
+              list="op-classes"
+              value={s.className}
+              onChange={(v) => upd({ className: v })}
+            />
+            <TextField
+              l="Trilha"
+              list="op-trails"
+              value={s.trail}
+              onChange={(v) => upd({ trail: v })}
+            />
+            <TextField
+              l="Patente"
+              list="op-patents"
+              value={s.patent}
+              onChange={(v) => set({ patent: v })}
+            />
           </div>
         </div>
 
-        <AttributeDiagram s={s} set={set} onRoll={(k) => setRoll(rollOrdemTest(k, s.attributes[k] ?? 0, 0))} />
+        <AttributeDiagram
+          s={s}
+          set={set}
+          eff={eff}
+          onRoll={(k) => show(rollOrdemTest(k, eff.attributes[k] ?? 0, 0))}
+        />
 
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-            <select className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none" value={s.level} onChange={(e) => set({ level: Number(e.target.value) })}>
+            <select
+              className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none"
+              value={s.level}
+              onChange={(e) => upd({ level: Number(e.target.value) })}
+            >
               {OP_NEX_VALUES.map((n) => (
                 <option key={n} value={n} className="bg-card">
                   {n}%
@@ -368,52 +934,116 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             <div className={label}>NEX</div>
           </div>
           <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-            <div className="font-display text-lg font-bold text-foreground">{d.peLimit ?? "—"}</div>
+            <div className="font-display text-lg font-bold text-foreground">{peTurn || "—"}</div>
             <div className={label}>PE / Turno</div>
           </div>
           <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-            <input className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none" value={s.displacement ?? ""} placeholder="9m" onChange={(e) => set({ displacement: e.target.value })} />
-            <div className={label}>Deslocamento</div>
+            <input
+              className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none"
+              value={s.displacement ?? ""}
+              placeholder="9m"
+              onChange={(e) => set({ displacement: e.target.value })}
+            />
+            <div className={label}>
+              Deslocamento{eff.get("displacement") ? ` ${signed(eff.get("displacement"))}m` : ""}
+            </div>
           </div>
         </div>
 
         <div className="space-y-3">
-          <ResourceBar title="Vida" pool={s.pv} color="linear-gradient(90deg, oklch(0.42 0.17 22), oklch(0.56 0.2 22))" onChange={(pv) => set({ pv })} />
-          <ResourceBar title="Sanidade" pool={san} color="linear-gradient(90deg, oklch(0.32 0.12 300), oklch(0.45 0.16 300))" onChange={(v) => set({ san: v })} />
-          <ResourceBar title="Esforço" pool={pe} color="linear-gradient(90deg, oklch(0.5 0.13 60), oklch(0.66 0.15 65))" onChange={(v) => set({ pe: v })} />
+          <ResourceBar
+            title="Vida"
+            pool={s.pv}
+            bonus={eff.get("pvMax")}
+            color="linear-gradient(90deg, oklch(0.42 0.17 22), oklch(0.56 0.2 22))"
+            onChange={(pv) => set({ pv })}
+          />
+          <ResourceBar
+            title="Sanidade"
+            pool={san}
+            bonus={eff.get("sanMax")}
+            color="linear-gradient(90deg, oklch(0.32 0.12 300), oklch(0.45 0.16 300))"
+            onChange={(v) => set({ san: v })}
+          />
+          <ResourceBar
+            title="Esforço"
+            pool={pe}
+            bonus={eff.get("peMax")}
+            color="linear-gradient(90deg, oklch(0.5 0.13 60), oklch(0.66 0.15 65))"
+            onChange={(v) => set({ pe: v })}
+          />
         </div>
 
         <div className="flex items-center gap-4 rounded-xl border border-border bg-black/30 p-4">
           <div className="relative flex size-16 shrink-0 items-center justify-center">
             <Shield className="absolute size-16 text-primary/70" strokeWidth={1.2} />
-            <input
-              type="number"
-              aria-label="Defesa"
-              className="relative w-10 bg-transparent text-center font-display text-xl font-bold text-foreground focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-              value={s.defense}
-              onChange={(e) => set({ defense: Number(e.target.value) })}
-            />
+            <span className="relative font-display text-xl font-bold text-foreground">
+              {defense}
+            </span>
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-display text-sm font-bold tracking-wider text-foreground">DEFESA</div>
-            <div className="text-xs text-muted-foreground">Base 10 + AGI = {d.defense ?? "—"}</div>
+            <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider text-foreground">
+              DEFESA
+              <label className="flex items-center gap-1 text-[10px] font-normal tracking-normal text-muted-foreground">
+                base
+                <input
+                  type="number"
+                  aria-label="Defesa base"
+                  className="w-10 rounded border border-white/10 bg-black/40 px-1 text-center text-xs text-foreground focus:border-primary focus:outline-none"
+                  value={s.defense}
+                  onChange={(e) => set({ defense: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <div className="text-xs text-muted-foreground">
+              10 + AGI = {d.defense ?? "—"}
+              {eff.get("defense") !== 0 && (
+                <span className="text-primary"> · automações {signed(eff.get("defense"))}</span>
+              )}
+            </div>
             <div className="mt-2 flex gap-4 text-xs">
               <span>
                 <span className="text-muted-foreground">Esquiva </span>
-                <b className="text-foreground">{s.defense + (rows.find((r) => r.name === "Reflexos")?.total ?? 0)}</b>
+                <b className="text-foreground">
+                  {defense + (rows.find((r) => r.name === "Reflexos")?.total ?? 0)}
+                </b>
               </span>
               <span>
                 <span className="text-muted-foreground">Bloqueio </span>
-                <b className="text-foreground">{rows.find((r) => r.name === "Fortitude")?.total ?? 0}</b>
+                <b className="text-foreground">
+                  {rows.find((r) => r.name === "Fortitude")?.total ?? 0}
+                </b>
               </span>
             </div>
           </div>
         </div>
+
+        {eff.sources.length > 0 && (
+          <div className="rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
+            <div className={`${label} mb-2 flex items-center gap-1.5`}>
+              <Zap className="size-3 text-primary" /> Automações ativas
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {eff.sources.map((src, i) => (
+                <span
+                  key={i}
+                  className="rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-foreground/80"
+                  title={src.name}
+                >
+                  <b className="text-primary">{signed(src.amount)}</b> {targetLabel(src.mod.target)}{" "}
+                  · {src.name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ---------- Coluna 2: perícias ---------- */}
       <section className="rounded-2xl border border-border bg-card/50 p-5">
-        <h3 className="mb-1 text-center font-display text-sm font-bold tracking-[0.2em] text-foreground">PERÍCIAS</h3>
+        <h3 className="mb-1 text-center font-display text-sm font-bold tracking-[0.2em] text-foreground">
+          PERÍCIAS
+        </h3>
         <div className="crimson-rule mx-auto mb-3 w-24" />
         <div className="grid grid-cols-[1fr_3.2rem_2.6rem_5.6rem_2.8rem] items-center gap-x-2 border-b border-border pb-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
           <span>Perícia</span>
@@ -426,14 +1056,19 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           {rows.map((r) => {
             const trained = r.training > 0;
             return (
-              <div key={r.name} className={`grid grid-cols-[1fr_3.2rem_2.6rem_5.6rem_2.8rem] items-center gap-x-2 py-1 text-[13px] ${trained ? "" : "text-foreground/65"}`}>
+              <div
+                key={r.name}
+                className={`grid grid-cols-[1fr_3.2rem_2.6rem_5.6rem_2.8rem] items-center gap-x-2 py-1 text-[13px] transition-colors hover:bg-white/[0.02] ${trained ? "" : "text-foreground/65"}`}
+              >
                 <button
                   type="button"
                   onClick={() => rollSkill(r.name, r.attr, r.total)}
                   className={`flex min-w-0 items-center gap-1.5 truncate text-left transition-colors hover:text-primary ${trained ? "font-medium text-foreground" : ""}`}
                   title={`Rolar ${r.name}`}
                 >
-                  <Dices className={`size-3 shrink-0 ${trained ? "text-primary" : "text-muted-foreground/50"}`} />
+                  <Dices
+                    className={`size-3 shrink-0 ${trained ? "text-primary" : "text-muted-foreground/50"}`}
+                  />
                   <span className="truncate">
                     {r.name}
                     {r.trained ? "*" : ""}
@@ -441,7 +1076,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </span>
                 </button>
                 <span className="text-center text-xs text-muted-foreground">({r.attr})</span>
-                <span className={`text-center font-display font-bold ${trained ? "text-primary" : ""}`}>{r.total >= 0 ? `+${r.total}` : r.total}</span>
+                <span
+                  className={`text-center font-display font-bold ${trained ? "text-primary" : ""}`}
+                  title={r.auto ? `${signed(r.auto)} das automações` : undefined}
+                >
+                  {signed(r.total)}
+                  {r.auto !== 0 && <Zap className="ml-0.5 inline size-2.5 text-primary" />}
+                </span>
                 <select
                   aria-label={`Treino em ${r.name}`}
                   className="w-full rounded-md border border-white/10 bg-black/30 px-1 py-0.5 text-[11px] text-foreground focus:border-primary focus:outline-none"
@@ -465,38 +1106,64 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             );
           })}
         </div>
-        <p className="mt-3 text-[10px] italic text-muted-foreground">+ Penalidade de carga. * Somente treinada. Clique numa perícia para rolar.</p>
+        <p className="mt-3 text-[10px] italic text-muted-foreground">
+          + Penalidade de carga. * Somente treinada.{" "}
+          <Zap className="inline size-2.5 text-primary" /> inclui automações. Clique numa perícia
+          para rolar.
+        </p>
       </section>
 
       {/* ---------- Coluna 3: abas ---------- */}
       <section className="flex min-w-0 flex-col rounded-2xl border border-border bg-card/50 p-5">
-        <div className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-border px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {tabs.map((t) => (
-            <button
-              key={t.k}
-              type="button"
-              onClick={() => {
-                setTab(t.k);
-                setFilter("");
-              }}
-              className={`relative shrink-0 rounded-md px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                tab === t.k ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t.l}
-              {tab === t.k && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />}
-            </button>
-          ))}
+        <div className="-mx-1 mb-4 flex items-center gap-1 border-b border-border px-1">
+          <div className="flex flex-1 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {tabs.map((t) => (
+              <button
+                key={t.k}
+                type="button"
+                onClick={() => {
+                  setTab(t.k);
+                  setFilter("");
+                }}
+                className={`relative shrink-0 rounded-md px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${tab === t.k ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {t.l}
+                {tab === t.k && (
+                  <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary shadow-[0_0_8px_oklch(0.56_0.2_22)]" />
+                )}
+              </button>
+            ))}
+          </div>
+          <span
+            className="flex shrink-0 items-center gap-1.5 pl-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+            title="Liga ou desliga todas as automações da ficha"
+          >
+            <Zap className={`size-3 ${automation ? "text-primary" : ""}`} />
+            <span className="hidden sm:inline">Auto</span>
+            <Toggle
+              on={automation}
+              label="Automações da ficha"
+              onChange={(v) => set({ automation: v ? undefined : false })}
+            />
+          </span>
         </div>
 
         {roll && (
-          <div className="animate-rise mb-4 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/[0.07] px-4 py-3">
-            <Dices className="size-5 shrink-0 text-primary" />
+          <div
+            key={rollKey}
+            className={`animate-rise mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 ${roll.crit ? "border-primary/70 bg-primary/15 shadow-[0_0_24px_oklch(0.56_0.2_22/0.35)]" : "border-primary/30 bg-primary/[0.07]"}`}
+          >
+            <Dices className="size-5 shrink-0 animate-[spin_0.6s_ease-out_1] text-primary" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs text-muted-foreground">{roll.label}</div>
-              {roll.detail && <div className="truncate text-xs text-foreground/80">{roll.detail}</div>}
+              {roll.detail && (
+                <div className="truncate text-xs text-foreground/80">{roll.detail}</div>
+              )}
             </div>
-            {roll.total !== null && <div className="font-display text-3xl font-bold text-foreground">{roll.total}</div>}
+            {roll.crit && <Flame className="size-5 text-primary" />}
+            {roll.total !== null && (
+              <div className="font-display text-3xl font-bold text-foreground">{roll.total}</div>
+            )}
           </div>
         )}
 
@@ -504,8 +1171,26 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           <div className="mb-3 flex items-center gap-2">
             <div className="flex flex-1 items-center gap-2 border-b border-white/15 focus-within:border-primary">
               <Search className="size-3.5 text-muted-foreground" />
-              <input className="w-full bg-transparent py-1.5 text-sm focus:outline-none" placeholder="Filtrar..." value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input
+                className="w-full bg-transparent py-1.5 text-sm focus:outline-none"
+                placeholder="Filtrar..."
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
             </div>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPicker(
+                    tab === "habilidades" ? "poderes" : tab === "rituais" ? "rituais" : "itens",
+                  )
+                }
+                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground transition-all hover:bg-primary/20 hover:shadow-[0_0_14px_oklch(0.56_0.2_22/0.35)]"
+              >
+                <BookOpen className="size-3.5 text-primary" /> Do livro
+              </button>
+            )}
           </div>
         )}
 
@@ -516,47 +1201,112 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                 className="mb-3 flex items-center gap-2 border-b border-white/15 focus-within:border-primary"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (freeRoll.trim()) setRoll(rollExpression(freeRoll.trim(), freeRoll.trim()));
+                  if (freeRoll.trim()) show(rollExpression(freeRoll.trim(), freeRoll.trim()));
                 }}
               >
-                <input className="w-full bg-transparent py-1.5 text-sm focus:outline-none" placeholder="Rolar dados (ex.: 2d20+5)" value={freeRoll} onChange={(e) => setFreeRoll(e.target.value)} />
-                <button type="submit" className="p-1 text-primary hover:brightness-125" aria-label="Rolar">
+                <input
+                  className="w-full bg-transparent py-1.5 text-sm focus:outline-none"
+                  placeholder="Rolar dados (ex.: 2d20+5)"
+                  value={freeRoll}
+                  onChange={(e) => setFreeRoll(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="p-1 text-primary hover:brightness-125"
+                  aria-label="Rolar"
+                >
                   <Dices className="size-5" />
                 </button>
               </form>
+              {(eff.get("attack") !== 0 ||
+                eff.get("damage") !== 0 ||
+                eff.get("critMargin") !== 0) && (
+                <div className="mb-2 flex flex-wrap gap-1.5 text-[10px]">
+                  {eff.get("attack") !== 0 && (
+                    <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-primary">
+                      Acerto {signed(eff.get("attack"))}
+                    </span>
+                  )}
+                  {eff.get("damage") !== 0 && (
+                    <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-primary">
+                      Dano {signed(eff.get("damage"))}
+                    </span>
+                  )}
+                  {eff.get("critMargin") !== 0 && (
+                    <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-primary">
+                      Margem {signed(eff.get("critMargin"))}
+                    </span>
+                  )}
+                </div>
+              )}
               {listOf("attacks").map((a: Attack, i) => (
                 <ExpandCard
                   key={i}
                   title={a.name}
+                  icon={<Swords className="size-3.5 shrink-0 text-muted-foreground" />}
                   chips={[a.test, a.damage, a.critical && `Crít. ${a.critical}`, a.range]}
                   defaultOpen={newIndex?.key === "attacks" && newIndex.i === i}
                   onRemove={() => removeItem("attacks", i)}
                   actions={
                     <>
                       {a.test && (
-                        <button type="button" className="flex items-center gap-1 font-semibold text-foreground hover:text-primary" onClick={() => {
-                          const sk = rows.find((r) => fold(r.name) === fold(a.test ?? ""));
-                          setRoll(sk ? rollOrdemTest(`${a.name} (${sk.name})`, s.attributes[sk.attr] ?? 0, sk.total) : rollExpression(a.test ?? "1d20", a.name));
-                        }}>
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                          onClick={() => attack(a)}
+                        >
                           <Swords className="size-3.5" /> Atacar
                         </button>
                       )}
                       {a.damage && (
-                        <button type="button" className="flex items-center gap-1 font-semibold text-foreground hover:text-primary" onClick={() => setRoll(rollExpression(a.damage!, `Dano — ${a.name}`))}>
-                          <Dices className="size-3.5" /> Dano
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                            onClick={() => rollDamage(a)}
+                          >
+                            <Dices className="size-3.5" /> Dano
+                          </button>
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                            onClick={() => rollDamage(a, true)}
+                          >
+                            <Flame className="size-3.5" /> Crítico
+                          </button>
+                        </>
                       )}
                     </>
                   }
                   editor={
                     <div className="grid grid-cols-2 gap-3">
                       <div className="col-span-2">
-                        <TextField l="Nome" value={a.name} onChange={(v) => patchItem("attacks", i, { name: v })} />
+                        <TextField
+                          l="Nome"
+                          value={a.name}
+                          onChange={(v) => patchItem("attacks", i, { name: v })}
+                        />
                       </div>
-                      <TextField l="Teste (perícia)" value={a.test} onChange={(v) => patchItem("attacks", i, { test: v })} />
-                      <TextField l="Dano" value={a.damage} onChange={(v) => patchItem("attacks", i, { damage: v })} />
-                      <TextField l="Crítico" value={a.critical} onChange={(v) => patchItem("attacks", i, { critical: v })} />
-                      <TextField l="Alcance" value={a.range} onChange={(v) => patchItem("attacks", i, { range: v })} />
+                      <TextField
+                        l="Teste (perícia)"
+                        value={a.test}
+                        onChange={(v) => patchItem("attacks", i, { test: v })}
+                      />
+                      <TextField
+                        l="Dano"
+                        value={a.damage}
+                        onChange={(v) => patchItem("attacks", i, { damage: v })}
+                      />
+                      <TextField
+                        l="Crítico (ex.: 19/x3)"
+                        value={a.critical}
+                        onChange={(v) => patchItem("attacks", i, { critical: v })}
+                      />
+                      <TextField
+                        l="Alcance"
+                        value={a.range}
+                        onChange={(v) => patchItem("attacks", i, { range: v })}
+                      />
                     </div>
                   }
                 >
@@ -575,123 +1325,632 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </div>
                 </ExpandCard>
               ))}
-              {listOf("attacks").length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Você ainda não possui ataques.</p>}
+              {listOf("attacks").length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Você ainda não possui ataques. Armas adicionadas pelo inventário viram ataques
+                  sozinhas.
+                </p>
+              )}
               <AddButton onClick={() => addItem("attacks")} label="Novo ataque" />
             </>
           )}
 
           {tab === "habilidades" && (
             <>
-              {listOf("abilities").map((a: Named, i) =>
-                matches(a.name) ? (
-                  <ExpandCard
-                    key={i}
-                    title={a.name}
-                    defaultOpen={newIndex?.key === "abilities" && newIndex.i === i}
-                    onRemove={() => removeItem("abilities", i)}
-                    editor={
-                      <div className="space-y-3">
-                        <TextField l="Nome" value={a.name} onChange={(v) => patchItem("abilities", i, { name: v })} />
-                        <TextField area l="Descrição" value={a.description} onChange={(v) => patchItem("abilities", i, { description: v })} />
-                      </div>
-                    }
+              <div className="mb-1 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+                {[{ key: "Todos" as const, label: "Todos" }, ...ABILITY_TAGS].map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTagFilter(t.key)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${tagFilter === t.key ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
                   >
-                    <Prose text={a.description} />
-                  </ExpandCard>
-                ) : null,
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {abilityGroups
+                .filter((g) => g.list.length > 0 && (tagFilter === "Todos" || g.key === tagFilter))
+                .map((g) => (
+                  <div key={g.key} className="space-y-2 pt-2">
+                    <div className="flex items-center gap-2">
+                      <span className={label}>{g.label}</span>
+                      <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
+                      <span className="text-[10px] text-muted-foreground">{g.list.length}</span>
+                    </div>
+                    {g.list.map(({ a, i }: { a: Named; i: number }) =>
+                      matches(a.name) ? (
+                        <ExpandCard
+                          key={i}
+                          title={a.name}
+                          style={elementCardStyle(a.element)}
+                          icon={
+                            a.element ? (
+                              <ElementIcon element={a.element} className="size-3.5 shrink-0" />
+                            ) : undefined
+                          }
+                          chips={[a.cost, a.mods?.length ? "auto" : undefined]}
+                          dim={a.mods?.length ? a.active === false || !automation : false}
+                          headerRight={
+                            a.mods?.length ? (
+                              <Toggle
+                                on={a.active !== false}
+                                label={`Automação de ${a.name}`}
+                                onChange={(v) =>
+                                  patchItem("abilities", i, { active: v ? undefined : false })
+                                }
+                              />
+                            ) : undefined
+                          }
+                          defaultOpen={newIndex?.key === "abilities" && newIndex.i === i}
+                          onRemove={() => removeItem("abilities", i)}
+                          editor={
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-2 gap-3">
+                                <div className="col-span-2">
+                                  <TextField
+                                    l="Nome"
+                                    value={a.name}
+                                    onChange={(v) => patchItem("abilities", i, { name: v })}
+                                  />
+                                </div>
+                                <SelectField
+                                  l="Tipo de poder"
+                                  value={a.tag}
+                                  options={[
+                                    { v: "", l: "—" },
+                                    ...ABILITY_TAGS.map((t) => ({ v: t.key, l: t.label })),
+                                  ]}
+                                  onChange={(v) =>
+                                    patchItem("abilities", i, { tag: v || undefined })
+                                  }
+                                />
+                                <TextField
+                                  l="Custo (ex.: 2 PE)"
+                                  value={a.cost}
+                                  onChange={(v) =>
+                                    patchItem("abilities", i, { cost: v || undefined })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <span className={label}>Elemento</span>
+                                <div className="mt-1">
+                                  <ElementSelect
+                                    value={a.element}
+                                    onChange={(v) => patchItem("abilities", i, { element: v })}
+                                  />
+                                </div>
+                              </div>
+                              <TextField
+                                area
+                                l="Descrição"
+                                value={a.description}
+                                onChange={(v) => patchItem("abilities", i, { description: v })}
+                              />
+                              <ModsEditor
+                                mods={a.mods}
+                                onChange={(m) =>
+                                  patchItem("abilities", i, { mods: m.length ? m : undefined })
+                                }
+                              />
+                            </div>
+                          }
+                        >
+                          <div className="space-y-2">
+                            {(a.element || a.source) && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <ElementChip element={a.element} />
+                                {a.source && (
+                                  <span className="text-[10px] text-muted-foreground">
+                                    {a.source}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <Prose text={a.description} />
+                            <ModChips mods={a.mods} dim={a.active === false || !automation} />
+                          </div>
+                        </ExpandCard>
+                      ) : null,
+                    )}
+                  </div>
+                ))}
+              {listOf("abilities").length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Nenhuma habilidade ainda. Escolha origem, classe e trilha (com a automação ligada)
+                  ou use "Do livro".
+                </p>
               )}
-              {listOf("abilities").length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma habilidade ainda.</p>}
-              <AddButton onClick={() => addItem("abilities")} label="Nova habilidade" />
+              <AddButton
+                onClick={() =>
+                  addItem("abilities", tagFilter !== "Todos" ? { tag: tagFilter } : {})
+                }
+                label="Nova habilidade"
+              />
             </>
           )}
 
           {tab === "rituais" && (
             <>
-              <div className="mb-2 flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
-                <span className={label}>DT de rituais</span>
-                <span className="font-display text-xl font-bold text-primary">{ritualDC}</span>
+              <div className="mb-2 grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                  <span className={label}>DT de rituais</span>
+                  <span className="font-display text-xl font-bold text-primary">{ritualDC}</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                  <span className={label}>PE disponível</span>
+                  <span className="font-display text-xl font-bold text-foreground">
+                    {pe.current}
+                  </span>
+                </div>
               </div>
-              {listOf("rituals").map((r: Ritual, i) =>
-                matches(r.name) ? (
+              {listOf("rituals").map((r: Ritual, i) => {
+                const el = asElement(r.element);
+                const base = ritualBaseCost(r);
+                return matches(r.name) ? (
                   <ExpandCard
                     key={i}
                     title={r.name}
-                    chips={[r.circle ? `${r.circle}º círculo` : undefined, r.element, r.cost]}
+                    style={elementCardStyle(r.element)}
+                    icon={<ElementIcon element={el} className="size-4 shrink-0" />}
+                    chips={[
+                      r.circle ? `${r.circle}º` : undefined,
+                      r.execution,
+                      `${base} PE`,
+                      r.damage,
+                    ]}
                     defaultOpen={newIndex?.key === "rituals" && newIndex.i === i}
                     onRemove={() => removeItem("rituals", i)}
                     actions={
-                      <button type="button" className="flex items-center gap-1 font-semibold text-foreground hover:text-primary" onClick={() => cast(r)}>
-                        <Sparkles className="size-3.5" /> Conjurar
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                          onClick={() => cast(r)}
+                        >
+                          <Sparkles className="size-3.5" /> Conjurar
+                        </button>
+                        {r.discente && (
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                            onClick={() => cast(r, "discente")}
+                          >
+                            Discente{" "}
+                            <span className="text-muted-foreground">(+{r.discente.cost ?? 0})</span>
+                          </button>
+                        )}
+                        {r.verdadeiro && (
+                          <button
+                            type="button"
+                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                            onClick={() => cast(r, "verdadeiro")}
+                          >
+                            Verdadeiro{" "}
+                            <span className="text-muted-foreground">
+                              (+{r.verdadeiro.cost ?? 0})
+                            </span>
+                          </button>
+                        )}
+                      </>
                     }
                     editor={
-                      <div className="grid grid-cols-3 gap-3">
-                        <div className="col-span-3">
-                          <TextField l="Nome" value={r.name} onChange={(v) => patchItem("rituals", i, { name: v })} />
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="col-span-3">
+                            <TextField
+                              l="Nome"
+                              value={r.name}
+                              onChange={(v) => patchItem("rituals", i, { name: v })}
+                            />
+                          </div>
+                          <TextField
+                            l="Círculo"
+                            type="number"
+                            value={r.circle}
+                            onChange={(v) =>
+                              patchItem("rituals", i, { circle: Number(v) || undefined })
+                            }
+                          />
+                          <SelectField
+                            l="Execução"
+                            value={r.execution}
+                            options={[
+                              { v: "", l: "—" },
+                              ...EXECUTIONS.map((e) => ({ v: e, l: e })),
+                            ]}
+                            onChange={(v) => patchItem("rituals", i, { execution: v || undefined })}
+                          />
+                          <TextField
+                            l="Custo"
+                            value={r.cost}
+                            onChange={(v) => patchItem("rituals", i, { cost: v })}
+                          />
+                          <TextField
+                            l="Alcance"
+                            value={r.range}
+                            onChange={(v) => patchItem("rituals", i, { range: v || undefined })}
+                          />
+                          <TextField
+                            l="Alvo / área"
+                            value={r.target}
+                            onChange={(v) => patchItem("rituals", i, { target: v || undefined })}
+                          />
+                          <TextField
+                            l="Duração"
+                            value={r.duration}
+                            onChange={(v) => patchItem("rituals", i, { duration: v || undefined })}
+                          />
+                          <TextField
+                            l="Resistência"
+                            value={r.resistance}
+                            onChange={(v) =>
+                              patchItem("rituals", i, { resistance: v || undefined })
+                            }
+                          />
+                          <TextField
+                            l="Dano / cura (dados)"
+                            value={r.damage}
+                            onChange={(v) => patchItem("rituals", i, { damage: v || undefined })}
+                          />
+                          <TextField
+                            l="Condição causada"
+                            value={r.condition}
+                            onChange={(v) => patchItem("rituals", i, { condition: v || undefined })}
+                          />
                         </div>
-                        <TextField l="Círculo" type="number" value={r.circle} onChange={(v) => patchItem("rituals", i, { circle: Number(v) || undefined })} />
-                        <TextField l="Elemento" value={r.element} onChange={(v) => patchItem("rituals", i, { element: v })} />
-                        <TextField l="Custo" value={r.cost} onChange={(v) => patchItem("rituals", i, { cost: v })} />
-                        <div className="col-span-3">
-                          <TextField area l="Efeito" value={r.description} onChange={(v) => patchItem("rituals", i, { description: v })} />
+                        <div>
+                          <span className={label}>Elemento</span>
+                          <div className="mt-1">
+                            <ElementSelect
+                              value={el}
+                              onChange={(v) => patchItem("rituals", i, { element: v })}
+                            />
+                          </div>
                         </div>
+                        <TextField
+                          area
+                          l="Efeito"
+                          value={r.description}
+                          onChange={(v) => patchItem("rituals", i, { description: v })}
+                        />
+                        {(["discente", "verdadeiro"] as const).map((vk) => {
+                          const v = r[vk];
+                          const nameV = vk === "discente" ? "Discente" : "Verdadeiro";
+                          return (
+                            <div
+                              key={vk}
+                              className="rounded-xl border border-white/10 bg-black/20 p-3"
+                            >
+                              <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                                <input
+                                  type="checkbox"
+                                  className="accent-[oklch(0.56_0.2_22)]"
+                                  checked={!!v}
+                                  onChange={(e) =>
+                                    patchItem("rituals", i, {
+                                      [vk]: e.target.checked
+                                        ? { cost: vk === "discente" ? 2 : 5 }
+                                        : undefined,
+                                    })
+                                  }
+                                />
+                                Versão {nameV}
+                              </label>
+                              {v && (
+                                <div className="mt-2 grid grid-cols-3 gap-3">
+                                  <TextField
+                                    l="+PE"
+                                    type="number"
+                                    value={v.cost}
+                                    onChange={(x) =>
+                                      patchItem("rituals", i, {
+                                        [vk]: { ...v, cost: Number(x) || 0 },
+                                      })
+                                    }
+                                  />
+                                  <TextField
+                                    l="Dano"
+                                    value={v.damage}
+                                    onChange={(x) =>
+                                      patchItem("rituals", i, {
+                                        [vk]: { ...v, damage: x || undefined },
+                                      })
+                                    }
+                                  />
+                                  <TextField
+                                    l="Requer"
+                                    value={v.requires}
+                                    onChange={(x) =>
+                                      patchItem("rituals", i, {
+                                        [vk]: { ...v, requires: x || undefined },
+                                      })
+                                    }
+                                  />
+                                  <div className="col-span-3">
+                                    <TextField
+                                      l="O que muda"
+                                      value={v.text}
+                                      onChange={(x) =>
+                                        patchItem("rituals", i, {
+                                          [vk]: { ...v, text: x || undefined },
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     }
                   >
-                    <Prose text={r.description} />
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ElementChip element={el} />
+                        {r.circle && (
+                          <span className="text-[11px] text-muted-foreground">
+                            {r.circle}º círculo
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                        {[
+                          ["Execução", r.execution],
+                          ["Alcance", r.range],
+                          ["Alvo", r.target],
+                          ["Duração", r.duration],
+                          ["Resistência", r.resistance],
+                          ["Dano", r.damage],
+                        ]
+                          .filter(([, v]) => v)
+                          .map(([k, v]) => (
+                            <div key={k}>
+                              <div className={label}>{k}</div>
+                              <div className="text-foreground">{v}</div>
+                            </div>
+                          ))}
+                      </div>
+                      <Prose text={r.description} />
+                      {r.condition && (
+                        <p className="text-xs text-foreground/75">
+                          <b>Condição:</b> {r.condition}
+                        </p>
+                      )}
+                      {(r.discente || r.verdadeiro) && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {(["discente", "verdadeiro"] as const).map((vk) => {
+                            const v = r[vk];
+                            if (!v) return null;
+                            return (
+                              <div
+                                key={vk}
+                                className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                              >
+                                <div className="font-semibold text-foreground">
+                                  {vk === "discente" ? "Discente" : "Verdadeiro"}{" "}
+                                  <span className="text-primary">+{v.cost ?? 0} PE</span>
+                                </div>
+                                <div className="text-muted-foreground">
+                                  {[
+                                    v.damage && `Dano ${v.damage}`,
+                                    v.text,
+                                    v.requires && `Requer ${v.requires}`,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ") || "—"}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </ExpandCard>
-                ) : null,
+                ) : null;
+              })}
+              {listOf("rituals").length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Nenhum ritual ainda.
+                </p>
               )}
-              {listOf("rituals").length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum ritual ainda.</p>}
               <AddButton onClick={() => addItem("rituals", { circle: 1 })} label="Novo ritual" />
             </>
           )}
 
           {tab === "inventario" && (
             <>
-              <div className="mb-2 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-                  <div className="font-display text-base font-bold text-foreground">{s.patent || "—"}</div>
-                  <div className={label}>Patente</div>
+              <div
+                className={`mb-2 rounded-xl border p-3 ${overloaded ? "border-destructive/50 bg-destructive/10" : "border-border bg-black/30"}`}
+              >
+                <div className="flex items-center gap-2">
+                  <Backpack
+                    className={`size-4 ${overloaded ? "text-destructive" : "text-primary"}`}
+                  />
+                  <span className={label}>Espaços</span>
+                  <span className="flex-1" />
+                  <span className="font-display text-sm font-bold text-foreground">
+                    {eff.spaces.used}
+                  </span>
+                  <span className="text-muted-foreground">/</span>
+                  <input
+                    type="number"
+                    aria-label="Limite de espaços"
+                    title="Limite de espaços (deixe em branco para calcular pela Força)"
+                    className="w-12 rounded border border-white/10 bg-black/40 px-1 text-center text-sm font-bold text-foreground focus:border-primary focus:outline-none"
+                    value={eff.spaces.limit}
+                    onChange={(e) =>
+                      set({
+                        spacesLimit:
+                          Number(e.target.value) > 0 ? Number(e.target.value) : undefined,
+                      })
+                    }
+                  />
+                  {s.spacesLimit !== undefined && (
+                    <button
+                      type="button"
+                      title={`Voltar ao cálculo automático (${eff.spaces.base})`}
+                      onClick={() => set({ spacesLimit: undefined })}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-                  <div className="font-display text-base font-bold text-foreground">{s.inventory.length}</div>
-                  <div className={label}>Itens</div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/5">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${overloaded ? "bg-destructive" : "bg-primary"}`}
+                    style={{
+                      width: `${Math.min(100, (eff.spaces.used / Math.max(1, eff.spaces.limit)) * 100)}%`,
+                    }}
+                  />
                 </div>
-                <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-                  <div className="font-display text-base font-bold text-foreground">{s.inventory.reduce((t, it) => t + (it.weight ?? 0) * (it.quantity ?? 1), 0)}</div>
-                  <div className={label}>Espaços</div>
-                </div>
+                {overloaded && (
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-destructive">
+                    <AlertTriangle className="size-3.5" /> Sobrecarregado: –5 em perícias com
+                    penalidade de carga e deslocamento –3m
+                    {eff.spaces.used > eff.spaces.limit * 2
+                      ? ". Acima do dobro do limite não dá para se mover."
+                      : "."}
+                  </p>
+                )}
+              </div>
+              <div className="mb-2 grid grid-cols-4 gap-2 text-center">
+                {[1, 2, 3, 4].map((c, idx) => {
+                  const max = patent?.limits[idx];
+                  const over = max !== undefined && catCount[idx]! > max;
+                  return (
+                    <div
+                      key={c}
+                      className={`rounded-lg border px-2 py-1.5 ${over ? "border-destructive/50 bg-destructive/10" : "border-border bg-black/30"}`}
+                      title={
+                        patent
+                          ? `Limite da patente ${patent.name}`
+                          : "Defina a patente para ver os limites"
+                      }
+                    >
+                      <div className="font-display text-sm font-bold text-foreground">
+                        {catCount[idx]}
+                        {max !== undefined && <span className="text-muted-foreground">/{max}</span>}
+                      </div>
+                      <div className={label}>Cat. {CATEGORY_LABEL[c]}</div>
+                    </div>
+                  );
+                })}
               </div>
               {listOf("inventory").map((it: Item, i) =>
                 matches(it.name) ? (
                   <ExpandCard
                     key={i}
                     title={it.quantity && it.quantity > 1 ? `${it.name} ×${it.quantity}` : it.name}
-                    chips={[it.category, it.weight !== undefined ? `${it.weight} esp.` : undefined]}
+                    style={elementCardStyle(it.element)}
+                    icon={
+                      it.element ? (
+                        <ElementIcon element={it.element} className="size-3.5 shrink-0" />
+                      ) : undefined
+                    }
+                    chips={[
+                      it.category,
+                      it.itemCategory ? `Cat. ${CATEGORY_LABEL[it.itemCategory]}` : undefined,
+                      it.weight !== undefined ? `${it.weight} esp.` : undefined,
+                    ]}
+                    dim={it.equipped === false}
+                    headerRight={
+                      <Toggle
+                        on={it.equipped !== false}
+                        label={`${it.name} em uso`}
+                        onChange={(v) =>
+                          patchItem("inventory", i, { equipped: v ? undefined : false })
+                        }
+                      />
+                    }
                     defaultOpen={newIndex?.key === "inventory" && newIndex.i === i}
                     onRemove={() => removeItem("inventory", i)}
                     editor={
-                      <div className="grid grid-cols-3 gap-3">
-                        <div className="col-span-3">
-                          <TextField l="Item" value={it.name} onChange={(v) => patchItem("inventory", i, { name: v })} />
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="col-span-3">
+                            <TextField
+                              l="Item"
+                              value={it.name}
+                              onChange={(v) => patchItem("inventory", i, { name: v })}
+                            />
+                          </div>
+                          <TextField
+                            l="Quantidade"
+                            type="number"
+                            value={it.quantity}
+                            onChange={(v) =>
+                              patchItem("inventory", i, { quantity: Number(v) || 1 })
+                            }
+                          />
+                          <SelectField
+                            l="Tipo"
+                            value={it.category}
+                            options={[
+                              { v: "", l: "—" },
+                              ...ITEM_KINDS.map((k) => ({ v: k, l: k })),
+                            ]}
+                            onChange={(v) =>
+                              patchItem("inventory", i, { category: v || undefined })
+                            }
+                          />
+                          <SelectField
+                            l="Categoria"
+                            value={String(it.itemCategory ?? 0)}
+                            options={CATEGORY_LABEL.map((c, n) => ({ v: String(n), l: c }))}
+                            onChange={(v) =>
+                              patchItem("inventory", i, { itemCategory: Number(v) || undefined })
+                            }
+                          />
+                          <TextField
+                            l="Espaços"
+                            type="number"
+                            value={it.weight}
+                            onChange={(v) => patchItem("inventory", i, { weight: Number(v) || 0 })}
+                          />
                         </div>
-                        <TextField l="Quantidade" type="number" value={it.quantity} onChange={(v) => patchItem("inventory", i, { quantity: Number(v) || 1 })} />
-                        <TextField l="Categoria" value={it.category} onChange={(v) => patchItem("inventory", i, { category: v })} />
-                        <TextField l="Espaços" type="number" value={it.weight} onChange={(v) => patchItem("inventory", i, { weight: Number(v) || 0 })} />
-                        <div className="col-span-3">
-                          <TextField area l="Descrição / notas" value={it.notes} onChange={(v) => patchItem("inventory", i, { notes: v })} />
-                        </div>
+                        {(it.category === "Item Amaldiçoado" || it.element) && (
+                          <div>
+                            <span className={label}>Elemento</span>
+                            <div className="mt-1">
+                              <ElementSelect
+                                value={it.element}
+                                onChange={(v) => patchItem("inventory", i, { element: v })}
+                              />
+                            </div>
+                          </div>
+                        )}
+                        <TextField
+                          area
+                          l="Descrição / notas"
+                          value={it.notes}
+                          onChange={(v) => patchItem("inventory", i, { notes: v })}
+                        />
+                        <ModsEditor
+                          mods={it.mods}
+                          onChange={(m) =>
+                            patchItem("inventory", i, { mods: m.length ? m : undefined })
+                          }
+                        />
                       </div>
                     }
                   >
-                    <Prose text={it.notes} />
+                    <div className="space-y-2">
+                      {it.element && <ElementChip element={it.element} />}
+                      <Prose text={it.notes} />
+                      <ModChips mods={it.mods} dim={it.equipped === false || !automation} />
+                    </div>
                   </ExpandCard>
                 ) : null,
               )}
-              {listOf("inventory").length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Inventário vazio.</p>}
+              {listOf("inventory").length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">Inventário vazio.</p>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
-                {["Arma", "Munição", "Proteção", "Geral", "Item Amaldiçoado"].map((c) => (
+                {ITEM_KINDS.map((c) => (
                   <button
                     key={c}
                     type="button"
@@ -708,14 +1967,60 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           {tab === "descricao" && (
             <div className="space-y-4">
               <TextField area l="Anotações" value={s.notes} onChange={(v) => set({ notes: v })} />
-              <TextField area l="Aparência" value={s.appearance} onChange={(v) => set({ appearance: v })} />
-              <TextField area l="Personalidade" value={s.personality} onChange={(v) => set({ personality: v })} />
-              <TextField area l="Histórico" value={s.history} onChange={(v) => set({ history: v })} />
+              <TextField
+                area
+                l="Aparência"
+                value={s.appearance}
+                onChange={(v) => set({ appearance: v })}
+              />
+              <TextField
+                area
+                l="Personalidade"
+                value={s.personality}
+                onChange={(v) => set({ personality: v })}
+              />
+              <TextField
+                area
+                l="Histórico"
+                value={s.history}
+                onChange={(v) => set({ history: v })}
+              />
               <TextField l="Conceito" value={s.concept} onChange={(v) => set({ concept: v })} />
             </div>
           )}
         </div>
       </section>
+
+      {picker === "poderes" && (
+        <CompendiumPicker
+          title="Poderes — regras básicas"
+          entries={powerEntries}
+          groups={ABILITY_TAGS.map((t) => t.label)}
+          owned={ownedPowers}
+          onPick={pickPower}
+          onClose={() => setPicker(null)}
+        />
+      )}
+      {picker === "rituais" && (
+        <CompendiumPicker
+          title="Rituais — regras básicas"
+          entries={ritualEntries}
+          groups={["1º círculo", "2º círculo", "3º círculo", "4º círculo"]}
+          owned={ownedRituals}
+          onPick={pickRitual}
+          onClose={() => setPicker(null)}
+        />
+      )}
+      {picker === "itens" && (
+        <CompendiumPicker
+          title="Equipamento — regras básicas"
+          entries={itemEntries}
+          groups={["Armas", "Munições", "Proteções", "Gerais", "Modificações", "Amaldiçoados"]}
+          owned={ownedItems}
+          onPick={pickItem}
+          onClose={() => setPicker(null)}
+        />
+      )}
     </div>
   );
 }
@@ -725,10 +2030,12 @@ export function AddButton({ onClick, label: text }: { onClick: () => void; label
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 py-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 py-2.5 text-xs font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/[0.04] hover:text-foreground"
     >
       <Plus className="size-3.5" /> {text}
     </button>
   );
 }
 
+/** Usado em outros lugares para saber o nível equivalente. */
+export { nexLevel };
