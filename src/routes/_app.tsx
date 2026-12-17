@@ -20,6 +20,7 @@ import { Logo } from "@/components/Logo";
 import { ThreadList } from "@/components/ThreadList";
 import { useSession } from "@/hooks/use-session";
 import { useProfile } from "@/hooks/use-profile";
+import { Notifications } from "@/components/Notifications";
 import { createThread, deleteThread } from "@/lib/threads.functions";
 
 export const Route = createFileRoute("/_app")({
@@ -104,9 +105,11 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
         <Link to="/chat" onClick={onNavigate} className="flex items-center gap-2.5">
           <Logo size="size-8" text="text-lg" />
         </Link>
+        <span className="flex-1" />
+        <Notifications />
         <button
           onClick={onNavigate}
-          className="text-muted-foreground md:hidden"
+          className="ml-1 text-muted-foreground md:hidden"
           aria-label="Fechar menu"
         >
           <X className="size-5" />

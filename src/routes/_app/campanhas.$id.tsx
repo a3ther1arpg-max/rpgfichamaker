@@ -100,6 +100,18 @@ function CampaignPage() {
     };
   }, [id, qc, data?.characters]);
 
+  const { data: pendingInvites = [], refetch: refetchInvites } = useQuery({
+    queryKey: ["pending-invites", id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("campaign_pending_invites", { _campaign: id });
+      return error ? [] : (data ?? []);
+    },
+  });
+  async function cancelInvite(inviteId: string) {
+    await supabase.from("campaign_invites").delete().eq("id", inviteId);
+    void refetchInvites();
+  }
+
   const { data: mySheets = [] } = useQuery({
     queryKey: ["my-sheets-min"],
     queryFn: async () => {
@@ -162,8 +174,15 @@ function CampaignPage() {
       _campaign: id,
       _player_code: inviteCode.trim(),
     });
-    setInviteMsg(error ? error.message : `${name} entrou na campanha.`);
-    if (!error) setInviteCode("");
+    setInviteMsg(
+      error
+        ? error.message
+        : `Convite enviado para ${name}. Ele aparece nas notificações para aceitar ou recusar.`,
+    );
+    if (!error) {
+      setInviteCode("");
+      void refetchInvites();
+    }
     qc.invalidateQueries({ queryKey: ["campaign", id] });
   }
   async function removeMember(uid: string) {
@@ -453,6 +472,28 @@ function CampaignPage() {
                       </button>
                     </div>
                     {inviteMsg && <p className="mt-1 text-xs text-muted-foreground">{inviteMsg}</p>}
+                    {pendingInvites.length > 0 && (
+                      <div className="mt-3 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Aguardando resposta
+                        </div>
+                        {pendingInvites.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="flex items-center justify-between rounded-md border border-white/10 bg-black/20 px-2 py-1 text-xs"
+                          >
+                            <span className="text-foreground">{inv.user_name ?? "Jogador"}</span>
+                            <button
+                              type="button"
+                              onClick={() => void cancelInvite(inv.id)}
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </form>
                 )}
               </section>

@@ -397,6 +397,36 @@ export type Database = {
         }
         Relationships: []
       }
+      campaign_invites: {
+        Row: {
+          campaign_id: string
+          created_at: string
+          id: string
+          invited_by: string
+          responded_at: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          campaign_id: string
+          created_at?: string
+          id?: string
+          invited_by: string
+          responded_at?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          campaign_id?: string
+          created_at?: string
+          id?: string
+          invited_by?: string
+          responded_at?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       campaign_shield: {
         Row: {
           campaign_id: string
@@ -524,6 +554,18 @@ export type Database = {
       campaign_character_access: {
         Args: { _character: string; _uid: string; _edit: boolean }
         Returns: boolean
+      }
+      my_invites: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; campaign_id: string; campaign_name: string; cover_url: string | null; system: string; invited_by_name: string | null; created_at: string }[]
+      }
+      respond_invite: {
+        Args: { _invite: string; _accept: boolean }
+        Returns: string
+      }
+      campaign_pending_invites: {
+        Args: { _campaign: string }
+        Returns: { id: string; user_name: string | null; created_at: string }[]
       }
       my_player_code: {
         Args: Record<PropertyKey, never>
