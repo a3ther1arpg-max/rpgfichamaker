@@ -10,6 +10,7 @@ import { useSession } from "@/hooks/use-session";
 import { pickRoomSheet, startRoom } from "@/lib/combat-room.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { ToolGroup, isToolPart } from "@/components/chat/ToolGroup";
 import { MySheetPanel, TurnTracker } from "@/components/combat/CombatPanels";
 import { SIDE_LABEL, combatantFromSheet, currentCombatant, normalizeSheet, normalizeState, type CombatState } from "@/lib/combat";
 
@@ -79,6 +80,25 @@ const TOOL_LABEL: Record<string, string> = {
   remove_combatant: "Removendo combatente",
   end_combat: "Encerrando combate",
 };
+
+/** Resumo de uma linha das rolagens da resposta (ex.: "Ataque: acertou, 34 de dano · 2 testes"). */
+function rollSummary(parts: Record<string, unknown>[]) {
+  const tools = parts.filter((p) => String(p["type"]).startsWith("tool-"));
+  const bits: string[] = [];
+  for (const p of tools) {
+    const name = String(p["type"]).replace("tool-", "");
+    const o = p["output"] as Record<string, unknown> | undefined;
+    if (!o) continue;
+    if (name === "roll_attack") {
+      const dmg = (o["damage"] as { total?: number } | null)?.total;
+      bits.push(`${o["critical"] ? "CRÍTICO" : o["hit"] === false ? "errou" : "acertou"}${dmg !== undefined && o["hit"] !== false ? ` (${dmg} dano)` : ""}`);
+    } else if (name === "roll_test") bits.push(`teste ${o["total"]}${o["success"] === true ? " ✓" : o["success"] === false ? " ✗" : ""}`);
+    else if (name === "roll_dice" && o["total"] !== undefined) bits.push(`${o["expression"]} = ${o["total"]}`);
+  }
+  const others = tools.length - bits.length;
+  const head = bits.slice(0, 3).join(" · ");
+  return [head, bits.length > 3 ? `+${bits.length - 3} rolagens` : "", others > 0 ? `${others} ação(ões)` : ""].filter(Boolean).join(" · ") || `${tools.length} etapa(s)`;
+}
 
 function ToolPart({ part }: { part: Record<string, unknown> }) {
   const name = String(part["type"]).replace("tool-", "");
@@ -504,13 +524,17 @@ function CombatPage() {
                 <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/90">
                   <Swords className="size-3" /> Mestre
                 </div>
+                <ToolGroup
+                  parts={m.parts.filter(isToolPart) as unknown as Record<string, unknown>[]}
+                  labels={TOOL_LABEL}
+                  summary={rollSummary(m.parts as unknown as Record<string, unknown>[])}
+                  renderDetail={(p, i) => <ToolPart key={i} part={p} />}
+                />
                 {m.parts.map((p, i) =>
                   p.type === "text" ? (
                     <div key={i} className="prose prose-sm prose-invert max-w-none leading-relaxed prose-strong:text-foreground prose-em:text-foreground/80">
                       <ReactMarkdown>{p.text}</ReactMarkdown>
                     </div>
-                  ) : p.type.startsWith("tool-") ? (
-                    <ToolPart key={i} part={p as unknown as Record<string, unknown>} />
                   ) : null,
                 )}
               </div>

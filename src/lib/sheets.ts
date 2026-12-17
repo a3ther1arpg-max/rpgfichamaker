@@ -5,6 +5,8 @@ export type SystemId = "ordem" | "t20" | "outro";
 export type SheetKind = "character" | "npc" | "creature";
 
 import type { AbilityTag, Element, Modifier } from "./ordem/types";
+import { ORIGINS, TRAILS } from "./ordem/compendium";
+import { OP_CLASS_SKILLS } from "./ordem/rules-text";
 
 export type Named = {
   name: string;
@@ -404,6 +406,41 @@ export function validateSheet(
           issues.push({ level: "erro", message: `${sk.name}: grau Veterano exige NEX 35%.` });
         if (norm(sk.grade) === "expert" && s.level < 70)
           issues.push({ level: "erro", message: `${sk.name}: grau Expert exige NEX 70%.` });
+      }
+      // Perícias treinadas: 2 da origem + as da classe (Combatente 3+INT, Especialista 7+INT, Ocultista 5+INT)
+      const clsKey = Object.keys(OP_CLASS_SKILLS).find((c) => norm(s.className).includes(norm(c)));
+      const trainedCount = s.skills.filter((sk) => ["treinado", "veterano", "expert"].includes(norm(sk.grade))).length;
+      if (clsKey) {
+        const INT = s.attributes["INT"] ?? 0;
+        const expected = 2 + OP_CLASS_SKILLS[clsKey]!.choose + INT;
+        const extraPowers = s.abilities.filter((a) => norm(a.name) === "treinamento em pericia").length * 2;
+        if (trainedCount < expected) {
+          issues.push({ level: "aviso", message: `${trainedCount} perícias treinadas; ${clsKey} com INT ${INT} e origem deve ter ${expected} (2 da origem + ${OP_CLASS_SKILLS[clsKey]!.text}). Faltam ${expected - trainedCount}.` });
+        } else if (trainedCount > expected + extraPowers) {
+          issues.push({ level: "aviso", message: `${trainedCount} perícias treinadas; o esperado para ${clsKey} com INT ${INT} é ${expected}${extraPowers ? ` (+${extraPowers} de Treinamento em Perícia)` : ""}.` });
+        }
+        for (const f of OP_CLASS_SKILLS[clsKey]!.fixed) {
+          if (!s.skills.some((sk) => norm(sk.name) === norm(f) && norm(sk.grade) !== "destreinado" && sk.grade)) issues.push({ level: "aviso", message: `${clsKey} é sempre treinado em ${f}.` });
+        }
+      }
+      const origin = ORIGINS.find((o) => norm(o.name) === norm(s.origin));
+      if (s.origin && !origin) issues.push({ level: "aviso", message: `Origem "${s.origin}" não está no livro básico (confira o nome).` });
+      if (origin) {
+        for (const f of origin.skills) {
+          if (!s.skills.some((sk) => norm(sk.name).startsWith(norm(f)) && sk.grade && norm(sk.grade) !== "destreinado")) issues.push({ level: "aviso", message: `A origem ${origin.name} dá treino em ${f}.` });
+        }
+        if (!s.abilities.some((a) => norm(a.name) === norm(origin.power.name))) issues.push({ level: "aviso", message: `Falta o poder de origem "${origin.power.name}".` });
+      }
+      if (s.trail) {
+        const trail = TRAILS.find((t) => norm(t.name) === norm(s.trail));
+        if (!trail) issues.push({ level: "aviso", message: `Trilha "${s.trail}" não está no livro básico.` });
+        else {
+          if (clsKey && trail.className !== clsKey) issues.push({ level: "erro", message: `A trilha ${trail.name} é de ${trail.className}, não de ${clsKey}.` });
+          if (s.level < 10) issues.push({ level: "erro", message: "Trilha só é escolhida em NEX 10%." });
+          for (const p of trail.powers) {
+            if (p.nex <= s.level && !s.abilities.some((a) => norm(a.name) === norm(p.name))) issues.push({ level: "aviso", message: `Falta o poder de trilha "${p.name}" (NEX ${p.nex}%).` });
+          }
+        }
       }
       for (const r of s.rituals) {
         const circle = num(r.circle, 1);

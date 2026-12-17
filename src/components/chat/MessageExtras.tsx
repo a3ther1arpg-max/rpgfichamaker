@@ -3,13 +3,27 @@ import { showDocument } from "@/lib/document-files";
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ExternalLink, Loader2, Save, ScrollText } from "lucide-react";
+import { BookOpen, ChevronDown, ExternalLink, Loader2, Save, ScrollText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { KIND_LABEL, SYSTEM_LABEL, type SheetKind, type SystemId } from "@/lib/sheets";
 
-export type Citation = { document_id?: string; title?: string; page?: number | null; source: string; content: string };
-export type SheetRef = { id?: string; draft?: Record<string, unknown>; name: string; system: SystemId; kind: SheetKind; level: number; issues?: { level: string; message: string }[] };
+export type Citation = {
+  document_id?: string;
+  title?: string;
+  page?: number | null;
+  source: string;
+  content: string;
+};
+export type SheetRef = {
+  id?: string;
+  draft?: Record<string, unknown>;
+  name: string;
+  system: SystemId;
+  kind: SheetKind;
+  level: number;
+  issues?: { level: string; message: string }[];
+};
 
 /** Junta citações e fichas a partir das ferramentas (ao vivo) ou da metadata salva (histórico). */
 export function collectExtras(parts: Record<string, unknown>[], metadata: unknown) {
@@ -18,8 +32,10 @@ export function collectExtras(parts: Record<string, unknown>[], metadata: unknow
   for (const p of parts) {
     const out = p["output"] as Record<string, unknown> | undefined;
     if (p["state"] !== "output-available" || !out) continue;
-    if (p["type"] === "tool-search_documents") citations.push(...((out["results"] as Citation[]) ?? []));
-    if (p["type"] === "tool-create_character_sheet" && (out["id"] || out["draft"])) sheets.push(out as unknown as SheetRef);
+    if (p["type"] === "tool-search_documents")
+      citations.push(...((out["results"] as Citation[]) ?? []));
+    if (p["type"] === "tool-create_character_sheet" && (out["id"] || out["draft"]))
+      sheets.push(out as unknown as SheetRef);
   }
   const meta = metadata as { citations?: Citation[]; sheets?: SheetRef[] } | undefined;
   if (citations.length === 0 && meta?.citations) citations.push(...meta.citations);
@@ -79,7 +95,14 @@ function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string 
     if (!u.user) return setSaving(false);
     const { data, error } = await supabase
       .from("characters")
-      .insert({ user_id: u.user.id, thread_id: threadId ?? null, name: s.name, system: s.system, kind: s.kind, data: s.draft as never })
+      .insert({
+        user_id: u.user.id,
+        thread_id: threadId ?? null,
+        name: s.name,
+        system: s.system,
+        kind: s.kind,
+        data: s.draft as never,
+      })
       .select("id")
       .single();
     setSaving(false);
@@ -95,7 +118,8 @@ function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string 
       <div className="min-w-0 flex-1">
         <div className="truncate font-display font-semibold text-foreground">{s.name}</div>
         <div className="text-xs text-muted-foreground">
-          {KIND_LABEL[s.kind] ?? "Ficha"} · {SYSTEM_LABEL[s.system] ?? s.system} · {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}
+          {KIND_LABEL[s.kind] ?? "Ficha"} · {SYSTEM_LABEL[s.system] ?? s.system} ·{" "}
+          {s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}
           {fixes > 0 && ` · ${fixes} correção(ões)`}
           {errors > 0 && <span className="text-destructive"> · {errors} erro(s)</span>}
         </div>
@@ -132,6 +156,7 @@ function SheetCard({ sheet: s, threadId }: { sheet: SheetRef; threadId?: string 
 
 export function CitationList({ citations }: { citations: Citation[] }) {
   const [open, setOpen] = useState<Citation | null>(null);
+  const [expanded, setExpanded] = useState(false);
   if (citations.length === 0) return null;
 
   async function openPdf(c: Citation) {
@@ -145,21 +170,50 @@ export function CitationList({ citations }: { citations: Citation[] }) {
     }
   }
 
+  // Agrupa por livro e mostra as páginas; a lista fica fechada até o usuário abrir.
+  const unique = citations.filter(
+    (c, i) => citations.findIndex((x) => x.source === c.source && x.content === c.content) === i,
+  );
+  const books = [
+    ...new Set(unique.map((c) => c.title ?? c.source.split(" —")[0]!.split(" - p")[0]!)),
+  ];
+  const pages = [
+    ...new Set(unique.map((c) => c.page).filter((p): p is number => typeof p === "number")),
+  ].sort((a, b) => a - b);
+
   return (
     <div className="mt-3">
-      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Fontes dos seus documentos</div>
-      <div className="flex flex-wrap gap-1.5">
-        {citations.map((c, i) => (
-          <button
-            key={i}
-            onClick={() => setOpen(c)}
-            className="flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary"
-          >
-            <BookOpen className="size-3 text-primary" />
-            <span className="max-w-[220px] truncate">{c.source}</span>
-          </button>
-        ))}
-      </div>
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+        className="inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-white/20 hover:text-foreground"
+      >
+        <BookOpen className="size-3.5 shrink-0 text-primary" />
+        <span className="truncate">
+          {unique.length} fonte{unique.length > 1 ? "s" : ""} ·{" "}
+          {books.length === 1 ? books[0] : `${books.length} livros`}
+          {pages.length > 0 &&
+            ` · pág. ${pages.slice(0, 6).join(", ")}${pages.length > 6 ? "…" : ""}`}
+        </span>
+        <ChevronDown
+          className={`size-3.5 shrink-0 transition-transform ${expanded ? "" : "-rotate-90"}`}
+        />
+      </button>
+      {expanded && (
+        <div className="mt-2 flex flex-wrap gap-1.5 animate-rise">
+          {unique.map((c, i) => (
+            <button
+              key={i}
+              onClick={() => setOpen(c)}
+              className="flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary"
+            >
+              <BookOpen className="size-3 text-primary" />
+              <span className="max-w-[220px] truncate">{c.page ? `pág. ${c.page}` : c.source}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
@@ -173,7 +227,8 @@ export function CitationList({ citations }: { citations: Citation[] }) {
               onClick={() => open && openPdf(open)}
               className="flex w-fit items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
             >
-              <ExternalLink className="size-4" /> Abrir o PDF {open.page ? `na página ${open.page}` : ""}
+              <ExternalLink className="size-4" /> Abrir o PDF{" "}
+              {open.page ? `na página ${open.page}` : ""}
             </button>
           )}
         </DialogContent>

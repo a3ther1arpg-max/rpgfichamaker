@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ordemRulesText } from "@/lib/ordem/rules-text";
 import {
   streamText,
   tool,
@@ -143,7 +144,7 @@ export const Route = createFileRoute("/api/chat")({
           streamText({
             model,
             ...(abortSignal ? { abortSignal } : {}),
-            system: SYSTEM_PROMPT + preContext,
+            system: SYSTEM_PROMPT + ordemRulesText() + preContext,
             messages: modelMessages,
             stopWhen: stepCountIs(50),
             tools: {
