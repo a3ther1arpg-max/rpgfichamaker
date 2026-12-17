@@ -11,6 +11,7 @@ import {
   Swords,
   LogOut,
   MessageSquarePlus,
+  Palette,
   Menu,
   Trash2,
   X,
@@ -21,6 +22,16 @@ import { ThreadList } from "@/components/ThreadList";
 import { useSession } from "@/hooks/use-session";
 import { useProfile } from "@/hooks/use-profile";
 import { Notifications } from "@/components/Notifications";
+import { DiceRoller } from "@/components/DiceRoller";
+import { SiteThemeDialog } from "@/components/SiteThemeDialog";
+import {
+  applySiteTheme,
+  pageBackground,
+  readLocalTheme,
+  sidebarBackground,
+  themeFromUser,
+  type SiteTheme,
+} from "@/lib/site-theme";
 import { createThread, deleteThread } from "@/lib/threads.functions";
 
 export const Route = createFileRoute("/_app")({
@@ -32,10 +43,27 @@ function AppLayout() {
   const { session, loading } = useSession();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState<SiteTheme>(readLocalTheme);
+  const [themeOpen, setThemeOpen] = useState(false);
 
   useEffect(() => {
     if (!loading && !session) navigate({ to: "/auth" });
   }, [loading, session, navigate]);
+
+  // Tema da conta: vem dos metadados do usuário (vale em qualquer aparelho)
+  useEffect(() => {
+    const fromAccount = themeFromUser(session?.user.user_metadata);
+    if (fromAccount) {
+      localStorage.setItem("fm:site-theme", JSON.stringify(fromAccount));
+      setTheme(fromAccount);
+    }
+  }, [session?.user.id]);
+  useEffect(() => {
+    const h = () => setTheme(readLocalTheme());
+    window.addEventListener("fm:site-theme", h);
+    return () => window.removeEventListener("fm:site-theme", h);
+  }, []);
+  useEffect(() => applySiteTheme(theme), [theme]);
 
   if (loading || !session) {
     return (
@@ -46,14 +74,23 @@ function AppLayout() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div
+      className="flex h-screen overflow-hidden bg-background"
+      style={pageBackground(theme) ? { background: pageBackground(theme) } : undefined}
+    >
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-72 transform border-r border-sidebar-border bg-sidebar/95 backdrop-blur transition-transform duration-300 md:static md:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
+        style={sidebarBackground(theme) ? { background: sidebarBackground(theme) } : undefined}
       >
-        <Sidebar onNavigate={() => setMobileOpen(false)} email={session.user.email ?? ""} />
+        <Sidebar
+          onNavigate={() => setMobileOpen(false)}
+          email={session.user.email ?? ""}
+          onTheme={() => setThemeOpen(true)}
+        />
       </aside>
+      {themeOpen && <SiteThemeDialog value={theme} onClose={() => setThemeOpen(false)} />}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden"
@@ -73,11 +110,20 @@ function AppLayout() {
         </div>
         <Outlet />
       </main>
+      <DiceRoller />
     </div>
   );
 }
 
-function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string }) {
+function Sidebar({
+  onNavigate,
+  email,
+  onTheme,
+}: {
+  onNavigate: () => void;
+  email: string;
+  onTheme: () => void;
+}) {
   const { data: profile } = useProfile();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -163,6 +209,14 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
             <span className="block truncate text-[10px] text-muted-foreground">{email}</span>
           </span>
         </Link>
+        <button
+          onClick={onTheme}
+          className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          aria-label="Aparência do site"
+          title="Aparência do site (cores, fundo, barra lateral)"
+        >
+          <Palette className="size-4" />
+        </button>
         <button
           onClick={() => supabase.auth.signOut()}
           className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

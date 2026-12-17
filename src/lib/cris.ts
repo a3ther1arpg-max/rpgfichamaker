@@ -2,15 +2,18 @@
 // Não usa IA: os dados do C.R.I.S. já vêm estruturados (Firestore público, coleção "characters").
 
 import type { Attack, Item, Named, Ritual, Sheet, Skill } from "./sheets";
+import { adoptCompendium } from "./ordem/adopt";
 
 type Raw = Record<string, unknown>;
 
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const str = (v: unknown) =>
+  typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
 const num = (v: unknown, fallback = 0) => {
   const n = typeof v === "number" ? v : Number.parseFloat(str(v));
   return Number.isFinite(n) ? n : fallback;
 };
-const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter((x): x is Raw => !!x && typeof x === "object") : []);
+const list = (v: unknown): Raw[] =>
+  Array.isArray(v) ? v.filter((x): x is Raw => !!x && typeof x === "object") : [];
 
 /** Texto simples a partir do HTML das descrições do C.R.I.S. */
 export function htmlToPlain(html: unknown): string {
@@ -30,7 +33,13 @@ export function htmlToPlain(html: unknown): string {
     .trim();
 }
 
-const ATTR_MAP: Record<string, string> = { dex: "AGI", str: "FOR", int: "INT", pre: "PRE", con: "VIG" };
+const ATTR_MAP: Record<string, string> = {
+  dex: "AGI",
+  str: "FOR",
+  int: "INT",
+  pre: "PRE",
+  con: "VIG",
+};
 const GRADE: Record<string, string> = { "5": "Treinado", "10": "Veterano", "15": "Expert" };
 const RITUAL_COST: Record<number, string> = { 1: "1 PE", 2: "3 PE", 3: "6 PE", 4: "10 PE" };
 
@@ -64,12 +73,25 @@ function ritualOf(r: Raw): Ritual {
     ],
     " · ",
   );
+  const version = (k: string) => (str(r[k]) ? { damage: str(r[k]) } : undefined);
   return clean<Ritual>({
     name: str(r["name"]) || "Ritual",
     circle,
     cost: circle ? RITUAL_COST[circle] : undefined,
     element: str(r["element"]) || undefined,
-    description: joinParts([header, dice && `Dados — ${dice}`, htmlToPlain(r["description"]) || htmlToPlain(r["effect"])]),
+    execution: str(r["execution"]) || undefined,
+    range: str(r["range"]) || undefined,
+    target: str(r["target"]) || str(r["area"]) || undefined,
+    duration: str(r["duration"]) || undefined,
+    resistance: str(r["save"]) || undefined,
+    damage: str(r["normalDice"]) || undefined,
+    discente: version("discenteDice"),
+    verdadeiro: version("verdadeiroDice"),
+    description: joinParts([
+      header,
+      dice && `Dados — ${dice}`,
+      htmlToPlain(r["description"]) || htmlToPlain(r["effect"]),
+    ]),
   });
 }
 
@@ -82,19 +104,45 @@ function attackOf(a: Raw): Attack | null {
     name,
     test: str(a["skill"]) || str(a["test"]) || undefined,
     damage: joinParts([damage, extra], " + ") || undefined,
-    critical: joinParts([str(a["critical"]) || str(a["criticalRange"]), str(a["criticalMultiplier"]) && `x${str(a["criticalMultiplier"]).replace(/^x/i, "")}`], "/") || undefined,
+    critical:
+      joinParts(
+        [
+          str(a["critical"]) || str(a["criticalRange"]),
+          str(a["criticalMultiplier"]) && `x${str(a["criticalMultiplier"]).replace(/^x/i, "")}`,
+        ],
+        "/",
+      ) || undefined,
     range: str(a["range"]) || undefined,
   });
 }
 
 function itemOf(i: Raw): Item {
   const category = str(i["category"]);
-  const mods = list(i["mods"]).map((m) => str(m["name"])).filter(Boolean);
+  const mods = list(i["mods"])
+    .map((m) => str(m["name"]))
+    .filter(Boolean);
+  const roman: Record<string, number> = {
+    "0": 0,
+    I: 1,
+    II: 2,
+    III: 3,
+    IV: 4,
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+  };
   return clean<Item>({
     name: str(i["name"]) || "Item",
     quantity: num(i["quantity"], 1) || 1,
     weight: num(i["slots"], 0),
-    category: category && category !== "0" ? `Categoria ${category}` : category === "0" ? "Categoria 0" : undefined,
+    itemCategory: roman[category.toUpperCase()] || undefined,
+    category:
+      category && category !== "0"
+        ? `Categoria ${category}`
+        : category === "0"
+          ? "Categoria 0"
+          : undefined,
     notes:
       joinParts(
         [
@@ -119,19 +167,28 @@ export function crisToSheet(d: Raw): Sheet {
   }
 
   const skills: Skill[] = list(d["skills"])
-    .filter((s) => num(s["trainingDegree"]) > 0 || num(s["bonus"]) !== 0 || num(s["otherBonus"]) !== 0)
-    .map((s) => clean<Skill>({
-      name: str(s["name"]),
-      attribute: str(s["attribute"]).toUpperCase() || undefined,
-      grade: GRADE[str(s["trainingDegree"])] ?? "Destreinado",
-      bonus: num(s["bonus"], num(s["trainingDegree"]) + num(s["otherBonus"])),
-    }));
+    .filter(
+      (s) => num(s["trainingDegree"]) > 0 || num(s["bonus"]) !== 0 || num(s["otherBonus"]) !== 0,
+    )
+    .map((s) =>
+      clean<Skill>({
+        name: str(s["name"]),
+        attribute: str(s["attribute"]).toUpperCase() || undefined,
+        grade: GRADE[str(s["trainingDegree"])] ?? "Destreinado",
+        bonus: num(s["bonus"], num(s["trainingDegree"]) + num(s["otherBonus"])),
+      }),
+    );
 
   const abilities: Named[] = list(d["powers"]).map((p) =>
-    clean<Named>({ name: str(p["name"]) || "Poder", description: htmlToPlain(p["description"]) || undefined }),
+    clean<Named>({
+      name: str(p["name"]) || "Poder",
+      description: htmlToPlain(p["description"]) || undefined,
+    }),
   );
 
-  const attacks = list(d["attacks"]).map(attackOf).filter((a): a is Attack => a !== null);
+  const attacks = list(d["attacks"])
+    .map(attackOf)
+    .filter((a): a is Attack => a !== null);
   const desc = (d["description"] ?? {}) as Raw;
   const nex = num(str(d["nex"]).replace("%", ""), 5);
 
@@ -149,7 +206,7 @@ export function crisToSheet(d: Raw): Sheet {
     "Importada do C.R.I.S.",
   ]);
 
-  return {
+  return adoptCompendium({
     system: "ordem",
     kind: "character",
     name: str(d["name"]) || "Ficha importada",
@@ -175,5 +232,5 @@ export function crisToSheet(d: Raw): Sheet {
     history: htmlToPlain(desc["history"]) || undefined,
     notes: notes || undefined,
     image: /^https?:\/\//.test(str(d["sheetPictureURL"])) ? str(d["sheetPictureURL"]) : undefined,
-  };
+  });
 }

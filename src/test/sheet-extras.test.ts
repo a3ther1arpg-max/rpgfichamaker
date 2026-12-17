@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { ritualModes } from "@/lib/ordem/ritual-modes";
+import { syncProgression } from "@/lib/ordem/automation";
+import { isConsumable } from "@/lib/ordem/item-mods";
+import { normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
+
+const base = (patch: Partial<Sheet>): Sheet =>
+  normalizeSheet({
+    system: "ordem",
+    kind: "character",
+    name: "T",
+    level: 10,
+    className: "Ocultista",
+    attributes: { AGI: 1, FOR: 1, INT: 2, PRE: 3, VIG: 1 },
+    pv: { current: 10, max: 10 },
+    defense: 11,
+    skills: [],
+    abilities: [],
+    rituals: [],
+    attacks: [],
+    inventory: [],
+    ...patch,
+  });
+
+describe("ritualModes", () => {
+  it("reads modes from imported text", () => {
+    const m = ritualModes({
+      name: "Cicatrização",
+      description:
+        "Dados — Normal: 3d8+3 · Discente: 5d8+5 · Verdadeiro: 7d8+7\nO alvo recupera 3d8+3 PV.\nDiscente (+2 PE): aumenta a cura para 5d8+5 PV. Requer 2º círculo.\nVerdadeiro (+9 PE): aumenta a cura para 7d8+7 PV.",
+    });
+    expect(m.map((x) => [x.key, x.damage, x.extra])).toEqual([
+      ["normal", "3d8+3", 0],
+      ["discente", "5d8+5", 2],
+      ["verdadeiro", "7d8+7", 9],
+    ]);
+  });
+  it("only shows the modes that exist", () => {
+    expect(
+      ritualModes({ name: "X", damage: "2d6", discente: { cost: 2, damage: "3d6" } }).map(
+        (m) => m.key,
+      ),
+    ).toEqual(["normal", "discente"]);
+    expect(ritualModes({ name: "Y", description: "Sem dados." })).toHaveLength(1);
+    expect(ritualModes({ name: "Y", description: "Sem dados." })[0]!.damage).toBeUndefined();
+  });
+});
+
+describe("syncProgression", () => {
+  it("swaps the origin power when the origin changes", () => {
+    const first = base({ origin: "Acadêmico" });
+    const a = { ...first, ...syncProgression(first) };
+    expect(a.abilities.some((x) => x.name === "Saber é Poder")).toBe(true);
+    const b0 = { ...a, origin: "Atleta" };
+    const b = { ...b0, ...syncProgression(b0) };
+    expect(b.abilities.some((x) => x.name === "Saber é Poder")).toBe(false);
+    expect(b.abilities.filter((x) => x.tag === "Origem")).toHaveLength(1);
+  });
+  it("gives the Grimório item with Grimório Ritualístico", () => {
+    const s = base({ trail: "Graduado", level: 40 });
+    const out = syncProgression(s)!;
+    expect(out.inventory?.some((it) => it.grimoire)).toBe(true);
+  });
+});
+
+describe("consumables and warnings", () => {
+  it("detects consumables by name", () => {
+    expect(isConsumable({ name: "Granada de fragmentação" })).toBe(true);
+    expect(isConsumable({ name: "Cicatrizante" })).toBe(true);
+    expect(isConsumable({ name: "Katana" })).toBe(false);
+    expect(isConsumable({ name: "Katana", consumable: true })).toBe(true);
+  });
+  it("does not complain about extra trained skills", () => {
+    const s = base({
+      skills: [
+        "Ocultismo",
+        "Vontade",
+        "Ciências",
+        "Investigação",
+        "Atletismo",
+        "Luta",
+        "Pontaria",
+        "Furtividade",
+        "Tática",
+        "Religião",
+      ].map((name) => ({ name, grade: "Treinado", bonus: 5 })),
+    });
+    const { issues } = validateSheet(s, { autoFix: false });
+    expect(issues.some((i) => /perícias treinadas/.test(i.message))).toBe(false);
+  });
+});

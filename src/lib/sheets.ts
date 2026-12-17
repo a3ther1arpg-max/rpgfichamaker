@@ -86,6 +86,10 @@ export type Item = {
   upgrades?: AppliedUpgrade[];
   /** em uso / equipado (padrão: sim) — itens fora de uso não aplicam automações */
   equipped?: boolean;
+  /** item que se gasta ao usar (granada, cicatrizante...); sem o campo, o site deduz pelo nome */
+  consumable?: boolean;
+  /** Grimório Ritualístico: título na capa e rituais escritos nele */
+  grimoire?: { title?: string; rituals: string[] };
 };
 
 export type Sheet = {
@@ -430,6 +434,15 @@ export function derivedStats(s: Sheet) {
  * Valida a ficha e corrige automaticamente o que for derivado das regras.
  * Fichas de criatura/NPC não recebem correção de recursos (podem seguir estatísticas livres).
  */
+/** Nome comparável (sem acento, parênteses, pontuação ou prefixo "Trilha:"). */
+const looseName = (t: string | undefined) =>
+  norm(t)
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/^(poder|trilha|origem|classe|habilidade)\s*[:—–-]\s*/, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
 export function validateSheet(
   input: Sheet,
   opts: { autoFix?: boolean } = {},
@@ -501,18 +514,15 @@ export function validateSheet(
       ).length;
       if (clsKey) {
         const INT = s.attributes["INT"] ?? 0;
-        const expected = 2 + OP_CLASS_SKILLS[clsKey]!.choose + INT;
-        const extraPowers =
-          s.abilities.filter((a) => norm(a.name) === "treinamento em pericia").length * 2;
+        // O Intelecto pode ter subido depois da criação (NEX 20/50/80/95), e poderes, origem e
+        // trilhas também treinam perícias: só avisa quando faltam mesmo no pior caso.
+        const raises = [20, 50, 80, 95].filter((n) => s.level >= n).length;
+        const minInt = Math.max(0, INT - raises);
+        const expected = 2 + OP_CLASS_SKILLS[clsKey]!.choose + minInt;
         if (trainedCount < expected) {
           issues.push({
             level: "aviso",
-            message: `${trainedCount} perícias treinadas; ${clsKey} com INT ${INT} e origem deve ter ${expected} (2 da origem + ${OP_CLASS_SKILLS[clsKey]!.text}). Faltam ${expected - trainedCount}.`,
-          });
-        } else if (trainedCount > expected + extraPowers) {
-          issues.push({
-            level: "aviso",
-            message: `${trainedCount} perícias treinadas; o esperado para ${clsKey} com INT ${INT} é ${expected}${extraPowers ? ` (+${extraPowers} de Treinamento em Perícia)` : ""}.`,
+            message: `${trainedCount} perícias treinadas; ${clsKey} com origem deve ter pelo menos ${expected} (2 da origem + ${OP_CLASS_SKILLS[clsKey]!.text}). Faltam ${expected - trainedCount}.`,
           });
         }
         for (const f of OP_CLASS_SKILLS[clsKey]!.fixed) {
@@ -535,7 +545,14 @@ export function validateSheet(
         const power = s.abilities.find(
           (a) => a.tag === "Origem" || norm(a.name) === norm(origin.power.name),
         );
-        const picked = power?.skills ?? [];
+        // sem escolha salva (ficha importada): valem as do livro que já estão treinadas
+        const picked = power?.skills?.length
+          ? power.skills
+          : origin.skills.filter((n) =>
+              s.skills.some(
+                (sk) => norm(sk.name) === norm(n) && sk.grade && norm(sk.grade) !== "destreinado",
+              ),
+            );
         if (picked.length < 2)
           issues.push({
             level: "aviso",
@@ -551,7 +568,7 @@ export function validateSheet(
               level: "aviso",
               message: `A origem treina ${f}, mas ela não está treinada.`,
             });
-        if (!s.abilities.some((a) => norm(a.name) === norm(origin.power.name)))
+        if (!s.abilities.some((a) => looseName(a.name) === looseName(origin.power.name)))
           issues.push({
             level: "aviso",
             message: `Falta o poder de origem "${origin.power.name}".`,
@@ -570,7 +587,10 @@ export function validateSheet(
           if (s.level < 10)
             issues.push({ level: "erro", message: "Trilha só é escolhida em NEX 10%." });
           for (const p of trail.powers) {
-            if (p.nex <= s.level && !s.abilities.some((a) => norm(a.name) === norm(p.name)))
+            if (
+              p.nex <= s.level &&
+              !s.abilities.some((a) => looseName(a.name) === looseName(p.name))
+            )
               issues.push({
                 level: "aviso",
                 message: `Falta o poder de trilha "${p.name}" (NEX ${p.nex}%).`,

@@ -298,3 +298,27 @@ export function weaponEffect(list: AppliedUpgrade[] | undefined) {
   }
   return out;
 }
+
+// ---------------- Consumíveis ----------------
+
+const CONSUMABLE_NAME =
+  /granada|mina antipessoal|cicatrizante|medicamento|remedio|ração|racao|bomba|explosivo|dose|pilula|pílula|frasco|pocao|poção|soro|seringa|injecao|injeção|curativo|bandagem|primeiros socorros|muni[cç][aã]o|flecha|virote|cartucho|sinalizador|molotov|elixir|ampola/i;
+
+/** Item que some/gasta ao usar. O campo `consumable` da ficha manda; sem ele, deduz pelo nome. */
+export function isConsumable(it: {
+  name: string;
+  consumable?: boolean | undefined;
+  category?: string | undefined;
+}) {
+  if (typeof it.consumable === "boolean") return it.consumable;
+  return CONSUMABLE_NAME.test(it.name) || /^muni/i.test(it.category ?? "");
+}
+
+/** Dados rolados ao usar o consumível (cura, dano), se houver. */
+export function consumableRoll(it: {
+  name: string;
+  notes?: string | undefined;
+}): string | undefined {
+  if (/cicatrizante/i.test(it.name)) return "2d8+2";
+  return /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(it.notes ?? "")?.[1]?.replace(/\s+/g, "");
+}

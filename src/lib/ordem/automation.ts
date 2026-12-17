@@ -200,9 +200,10 @@ function has(list: Named[], name: string) {
  */
 export function syncProgression(s: Sheet): Partial<Sheet> | null {
   if (s.system !== "ordem" || s.automation === false) return null;
-  const abilities = [...s.abilities];
-  const skills = s.skills;
+  let abilities = [...s.abilities];
+  let skills = s.skills;
   const nex = s.level;
+  const before = abilities.length;
 
   const cls = Object.keys(CLASS_FEATURES).find(
     (c) => fold(c) === fold(s.className ?? "") || fold(s.className ?? "").includes(fold(c)),
@@ -220,6 +221,19 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
   }
   const trail = TRAILS.find((t) => fold(t.name) === fold(s.trail ?? ""));
   if (trail) {
+    // Trocou de trilha: sai o que era de outra trilha do livro
+    const mine = new Set(trail.powers.map((p) => fold(p.name)));
+    const others = new Set(
+      TRAILS.filter((t) => t !== trail).flatMap((t) => t.powers.map((p) => fold(p.name))),
+    );
+    abilities = abilities.filter(
+      (a) =>
+        mine.has(fold(a.name)) ||
+        !(
+          (a.source?.startsWith("Trilha:") && a.source !== `Trilha: ${trail.name}`) ||
+          (a.tag === "Trilha" && others.has(fold(a.name)))
+        ),
+    );
     for (const p of trail.powers) {
       if (p.nex <= nex && !has(abilities, p.name)) {
         abilities.push({
@@ -234,6 +248,21 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
   }
   const origin = ORIGINS.find((o) => fold(o.name) === fold(s.origin ?? ""));
   if (origin) {
+    // Trocou de origem: o poder da origem antiga sai (e as perícias que ele treinou voltam)
+    const others = new Set(ORIGINS.filter((o) => o !== origin).map((o) => fold(o.power.name)));
+    abilities = abilities.filter((a) => {
+      if (fold(a.name) === fold(origin.power.name)) return true;
+      const stale =
+        (a.source?.startsWith("Origem:") && a.source !== `Origem: ${origin.name}`) ||
+        ((a.tag === "Origem" || !a.tag) && others.has(fold(a.name)));
+      if (stale && a.skills?.length) {
+        const drop = new Set(a.skills.map(fold));
+        skills = skills.filter(
+          (sk) => !(drop.has(fold(sk.name)) && fold(sk.grade ?? "") === "treinado"),
+        );
+      }
+      return !stale;
+    });
     if (!has(abilities, origin.power.name)) {
       abilities.push({
         name: origin.power.name,
@@ -244,6 +273,23 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
       });
     }
   }
-  if (abilities.length === s.abilities.length && skills === s.skills) return null;
-  return { abilities, skills };
+  // Grimório Ritualístico: o poder vem com o item "Grimório" (0 categoria, 1 espaço)
+  let inventory = s.inventory;
+  if (has(abilities, "Grimório Ritualístico") && !inventory.some((it) => it.grimoire)) {
+    inventory = [
+      ...inventory,
+      {
+        name: "Grimório",
+        quantity: 1,
+        weight: 1,
+        category: "Geral",
+        grimoire: { rituals: [] },
+        notes:
+          "Grimório Ritualístico: guarda rituais de 1º e 2º círculos em número igual ao seu Intelecto. Ler um ritual dele exige uma ação completa.",
+      },
+    ];
+  }
+  const same = abilities.length === before && abilities.every((a, i) => a === s.abilities[i]);
+  if (same && skills === s.skills && inventory === s.inventory) return null;
+  return { abilities, skills, inventory };
 }

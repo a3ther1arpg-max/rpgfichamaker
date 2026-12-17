@@ -80,11 +80,27 @@ function norm(raw: unknown): ShieldData {
 
 export function GmShield({
   campaignId,
-  characters,
+  characters: fromServer,
 }: {
   campaignId: string;
   characters: CampaignCharacter[];
 }) {
+  // Mudanças do mestre aparecem na hora; o banco é gravado logo depois (cliques rápidos somam certo)
+  const [local, setLocal] = useState<Record<string, Partial<Sheet>>>({});
+  const pending = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const characters = useMemo(
+    () =>
+      fromServer.map((c) => (local[c.id] ? { ...c, sheet: { ...c.sheet, ...local[c.id] } } : c)),
+    [fromServer, local],
+  );
+  useEffect(() => {
+    // a ficha nova chegou do banco: some o que já foi gravado
+    setLocal((prev) => {
+      const next: typeof prev = {};
+      for (const [id, v] of Object.entries(prev)) if (pending.current[id]) next[id] = v;
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }, [fromServer]);
   const [data, setData] = useState<ShieldData>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -128,12 +144,32 @@ export function GmShield({
   const byId = useMemo(() => new Map(characters.map((c) => [c.id, c])), [characters]);
 
   /** Altera PV/SAN/PE da ficha do jogador direto no banco (o jogador vê na hora). */
-  async function patchCharacter(c: CampaignCharacter, patch: Partial<Sheet>) {
-    const sheet = { ...c.sheet, ...patch };
+  const localRef = useRef<Record<string, Partial<Sheet>>>({});
+  function patchCharacter(c: CampaignCharacter, patch: Partial<Sheet>) {
+    localRef.current = { ...localRef.current, [c.id]: { ...localRef.current[c.id], ...patch } };
+    setLocal((prev) => ({ ...prev, [c.id]: { ...prev[c.id], ...patch } }));
+    const id = c.id;
+    if (pending.current[id]) clearTimeout(pending.current[id]);
+    pending.current[id] = setTimeout(() => void flush(id), 400);
+  }
+  /** Grava só os campos mudados por cima da ficha mais recente (não apaga o que o jogador mexeu). */
+  async function flush(id: string) {
+    const changes = localRef.current[id];
+    if (!changes) return;
+    const { data: row } = await supabase
+      .from("characters")
+      .select("data")
+      .eq("id", id)
+      .maybeSingle();
+    const base = (row?.data ?? fromServer.find((c) => c.id === id)?.sheet ?? {}) as Sheet;
     await supabase
       .from("characters")
-      .update({ data: sheet as never, updated_at: new Date().toISOString() })
-      .eq("id", c.id);
+      .update({ data: { ...base, ...changes } as never, updated_at: new Date().toISOString() })
+      .eq("id", id);
+    delete pending.current[id];
+    const { [id]: _done, ...rest } = localRef.current;
+    void _done;
+    localRef.current = rest;
   }
 
   function log(r: RollResult) {
@@ -572,10 +608,11 @@ export function GmShield({
                     <Link
                       to="/fichas/$id"
                       params={{ id: c.id }}
-                      className="text-muted-foreground hover:text-primary"
+                      className="flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:border-primary/50 hover:text-primary"
                       aria-label="Abrir ficha"
+                      title="Abrir a ficha completa (o mestre pode editar)"
                     >
-                      <ScrollText className="size-4" />
+                      <ScrollText className="size-3.5" /> Ficha
                     </Link>
                   </div>
                   <div className="mt-2 grid grid-cols-5 gap-1 text-center">
@@ -768,6 +805,23 @@ function DamageBox({ onApply }: { onApply: (delta: number) => void }) {
   );
 }
 
+/** Lê "15" (valor), "+3" / "-5" (soma) ou "12/20" (atual/máximo). */
+export function parsePoolInput(text: string, pool: Pool): Pool | null {
+  const v = text.replace(/\s+/g, "");
+  const both = /^(\d+)\/(\d+)$/.exec(v);
+  if (both) {
+    const max = Number(both[2]);
+    return { ...pool, max, current: Math.min(max, Number(both[1])) };
+  }
+  const rel = /^([+-])(\d+)$/.exec(v);
+  if (rel) {
+    const n = Number(rel[2]) * (rel[1] === "-" ? -1 : 1);
+    return { ...pool, current: Math.max(0, Math.min(pool.max, pool.current + n)) };
+  }
+  if (/^\d+$/.test(v)) return { ...pool, current: Math.max(0, Math.min(pool.max, Number(v))) };
+  return null;
+}
+
 function PoolEdit({
   label,
   pool,
@@ -779,35 +833,95 @@ function PoolEdit({
   onChange: (p: Pool) => void;
   compact?: boolean;
 }) {
+  const [typing, setTyping] = useState<string | null>(null);
+  const hold = useRef<{ t?: ReturnType<typeof setTimeout>; i?: ReturnType<typeof setInterval> }>(
+    {},
+  );
+  const poolRef = useRef(pool);
+  poolRef.current = pool;
   const pct = pool.max > 0 ? Math.max(0, Math.min(100, (pool.current / pool.max) * 100)) : 0;
+  const step = (d: number) => {
+    const p = poolRef.current;
+    const next = { ...p, current: Math.max(0, Math.min(p.max, p.current + d)) };
+    poolRef.current = next;
+    onChange(next);
+  };
+  const stop = () => {
+    clearTimeout(hold.current.t);
+    clearInterval(hold.current.i);
+  };
+  // clique = 1; segurar repete rápido; Shift = 5
+  const press = (sign: number) => (e: React.PointerEvent) => {
+    const d = sign * (e.shiftKey ? 5 : 1);
+    step(d);
+    stop();
+    hold.current.t = setTimeout(() => {
+      hold.current.i = setInterval(() => step(d), 70);
+    }, 350);
+  };
+  const commit = () => {
+    if (typing !== null) {
+      const next = parsePoolInput(typing, pool);
+      if (next) onChange(next);
+    }
+    setTyping(null);
+  };
+  const btn =
+    "rounded p-1 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground active:scale-90";
   return (
-    <div className={`flex items-center gap-2 ${compact ? "text-[10px]" : "text-xs"}`}>
-      <span className="w-14 font-semibold text-muted-foreground">{label}</span>
+    <div className={`flex items-center gap-1.5 ${compact ? "text-[10px]" : "text-xs"}`}>
+      <span className="w-10 font-semibold text-muted-foreground">{label}</span>
       <button
         type="button"
-        onClick={() => onChange({ ...pool, current: Math.max(0, pool.current - 1) })}
-        className="rounded p-0.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+        onPointerDown={press(-1)}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        className={btn}
         aria-label={`${label} −1`}
+        title="Clique: −1 · Shift: −5 · segure para repetir"
       >
-        <Minus className="size-3" />
+        <Minus className="size-3.5" />
       </button>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
         <div
-          className="h-full rounded-full bg-primary transition-[width] duration-500"
+          className="h-full rounded-full bg-primary transition-[width] duration-200"
           style={{ width: `${pct}%` }}
         />
       </div>
       <button
         type="button"
-        onClick={() => onChange({ ...pool, current: Math.min(pool.max, pool.current + 1) })}
-        className="rounded p-0.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+        onPointerDown={press(1)}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        className={btn}
         aria-label={`${label} +1`}
+        title="Clique: +1 · Shift: +5 · segure para repetir"
       >
-        <Plus className="size-3" />
+        <Plus className="size-3.5" />
       </button>
-      <span className="w-12 text-right font-semibold text-foreground">
-        {pool.current}/{pool.max}
-      </span>
+      {typing !== null ? (
+        <input
+          autoFocus
+          className="w-14 rounded border border-primary/50 bg-black/50 px-1 py-0.5 text-right font-semibold text-foreground focus:outline-none"
+          value={typing}
+          onChange={(e) => setTyping(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+            if (e.key === "Escape") setTyping(null);
+          }}
+          placeholder="15, -5, +3"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setTyping("")}
+          title="Clique para escrever: 15 (valor), -5 ou +3 (soma), 12/20 (atual/máximo)"
+          className="w-14 rounded px-1 py-0.5 text-right font-semibold text-foreground hover:bg-white/10"
+        >
+          {pool.current}/{pool.max}
+        </button>
+      )}
     </div>
   );
 }

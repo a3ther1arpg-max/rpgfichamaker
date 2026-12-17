@@ -47,7 +47,12 @@ import {
 } from "@/lib/ordem/compendium";
 import { RITUALS } from "@/lib/ordem/rituals";
 import { CATEGORY_LABEL, ITEMS } from "@/lib/ordem/items";
-import { itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
+import { emitRoll, type RollEvent } from "@/lib/roll-events";
+import { rollDamage as rollDamageExpr } from "@/lib/combat";
+import { GRIMOIRE_RITUALS, GrimoireBook } from "./Grimoire";
+import { adoptCompendium, adoptablePowers } from "@/lib/ordem/adopt";
+import { ritualModes, type RitualModeKey } from "@/lib/ordem/ritual-modes";
+import { consumableRoll, isConsumable, itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
 import { OP_SKILLS_LIST } from "@/lib/ordem/skills";
 import {
   ABILITY_TAGS,
@@ -712,6 +717,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const [rollKey, setRollKey] = useState(0);
   const [freeRoll, setFreeRoll] = useState("");
   const [picker, setPicker] = useState<Picker>(null);
+  const [grimoireAt, setGrimoireAt] = useState<number | null>(null);
   const [newIndex, setNewIndex] = useState<{ key: string; i: number } | null>(null);
   const eff = useMemo(() => computeEffective(s), [s]);
   const d = useMemo(() => derivedStats({ ...s, attributes: eff.attributes }), [s, eff]);
@@ -728,9 +734,19 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const pe = s.pe ?? { current: 0, max: 0 };
   const san = s.san ?? { current: 0, max: 0 };
 
-  const show = (r: RollResult & { crit?: boolean }) => {
+  const show = (r: RollResult & { crit?: boolean }, extra?: Partial<RollEvent>) => {
     setRoll(r);
     setRollKey((k) => k + 1);
+    const kept = /\] → (\d+)/.exec(r.detail)?.[1];
+    emitRoll({
+      title: r.label,
+      total: r.total,
+      crit: r.crit,
+      detail: r.detail,
+      skin: s.diceSkin,
+      d20: /d20/.test(r.label) && kept ? Number(kept) : undefined,
+      ...extra,
+    });
   };
 
   /** Atualiza e, com automação ligada, completa poderes de classe/trilha/origem do NEX atual. */
@@ -825,6 +841,20 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   function removeItem(k: "abilities" | "rituals" | "attacks" | "inventory", i: number) {
     set({ [k]: (s[k] as unknown[]).filter((_, j) => j !== i) } as Partial<Sheet>);
   }
+  /** Gasta uma unidade de um consumível; acabou, o item sai do inventário. */
+  function useItem(i: number) {
+    const it = s.inventory[i];
+    if (!it) return;
+    const left = Math.max(0, (it.quantity ?? 1) - 1);
+    set({
+      inventory: left
+        ? s.inventory.map((x, j) => (j === i ? { ...x, quantity: left } : x))
+        : s.inventory.filter((_, j) => j !== i),
+    });
+    const dice = consumableRoll(it);
+    const label = `Usou ${it.name} — ${left ? `restam ${left}` : "acabou"}`;
+    show(dice ? rollExpression(dice, label) : { label, detail: "", total: null });
+  }
   function addItem(
     k: "abilities" | "rituals" | "attacks" | "inventory",
     base: Record<string, unknown> = {},
@@ -836,7 +866,9 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const matches = (t: string) => !filter || fold(t).includes(fold(filter));
 
   function cast(r: Ritual, version?: "discente" | "verdadeiro") {
-    const extra = version ? (r[version]?.cost ?? 0) : 0;
+    const modes = ritualModes(r);
+    const mode = modes.find((m) => m.key === (version ?? "normal"));
+    const extra = version ? (mode?.extra ?? 0) : 0;
     const cost = Math.max(0, ritualBaseCost(r) + extra + eff.get("ritualCost"));
     if (cost > peTurn && peTurn > 0) {
       show({
@@ -852,11 +884,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       patch.rituals = s.rituals.map((x, j) => (j === idx ? { ...x, active: true } : x));
     const vName =
       version === "discente" ? " (Discente)" : version === "verdadeiro" ? " (Verdadeiro)" : "";
-    const dmg =
-      (version && r[version]?.damage) ||
-      r.damage ||
-      /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(r.description ?? "")?.[1];
-    const condition = (version && r[version]?.text) || r.condition;
+    const dmg = mode?.damage || modes[0]?.damage;
+    const condition = (version && mode?.text) || r.condition;
     const head = `${r.name}${vName} — −${cost} PE · DT ${ritualDC}${r.resistance ? ` (${r.resistance})` : ""}`;
     if (r.grantsTemp && dmg) {
       const res = rollExpression(dmg.replace(/\s+/g, ""), `${head} → vida temporária`);
@@ -881,44 +910,82 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     return all.filter((u, i) => all.findIndex((x) => x.name === u.name && x.kind === u.kind) === i);
   };
 
-  function attack(a: Attack) {
+  /** Margem de ameaça da arma: "19", "19/x3" ou "x3" (20); automação e modificações somam. */
+  function critInfo(a: Attack) {
     const w = weaponEffect(weaponUps(a));
-    const sk = rows.find((r) => fold(r.name) === fold(a.test ?? ""));
+    const m = /^\s*(\d+)/.exec(a.critical ?? "");
+    const baseRange = 21 - (m ? Number(m[1]) : 20);
+    const margin = Math.max(
+      2,
+      21 - (w.doubleMargin ? baseRange * 2 : baseRange) - eff.get("critMargin") - w.critMargin,
+    );
+    const mult = Math.max(
+      2,
+      Number(/x\s*(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult") + w.critMult,
+    );
+    return { w, margin, mult };
+  }
+
+  /** Expressão de dano da arma e o total (no crítico, o resultado dos dados é multiplicado). */
+  function damageOf(a: Attack, crit: boolean) {
+    const { w, mult } = critInfo(a);
+    const base = firstDamage(a.damage);
+    const flat = eff.get("damage") + w.damage;
+    const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
+    let expr = dice ? `${Number(dice[1]) + (w.extraDie ? 1 : 0)}d${dice[2]}${dice[3]}` : base;
+    // dados extras de maldições: os que não multiplicam entram depois
+    const fixedExtra: string[] = [];
+    for (const x of w.extra) x.mult ? (expr += `+${x.dice}`) : fixedExtra.push(x.dice);
+    const flatStr = flat ? (flat > 0 ? `+${flat}` : `${flat}`) : "";
+    const main = crit ? rollDamageExpr(expr, mult) : rollDamageExpr(expr, 1);
+    const rest =
+      fixedExtra.length || flat
+        ? rollDamageExpr(`${fixedExtra.join("+") || "0"}${flatStr}`, 1)
+        : null;
+    const total = main.total + (rest?.total ?? 0);
+    const detail = `${expr}${crit ? ` → dados ${main.diceTotal} ×${mult}` : ` → [${main.dice.join(", ")}]`}${rest && rest.total ? ` + ${rest.total}` : ""}`;
+    return { total, detail, mult };
+  }
+
+  /** Ataque completo: rola o teste e o dano juntos; na margem de ameaça o dano já sai crítico. */
+  function attack(a: Attack) {
+    const { w, margin } = critInfo(a);
+    const sk =
+      rows.find((r) => fold(r.name) === fold(a.test ?? "")) ??
+      rows.find((r) => a.test && fold(a.test).includes(fold(r.name)));
     const bonus = (sk?.total ?? 0) + eff.get("attack") + w.attack;
     const res = sk
       ? rollOrdemTest(`${a.name} (${sk.name})`, eff.attributes[sk.attr] ?? 0, bonus)
-      : rollExpression(a.test ?? "1d20", a.name);
-    // Margem de ameaça: "19", "19/x3" ou "x3" (20). Automação soma na margem.
-    const m = /^(\d+)/.exec(a.critical ?? "");
-    const baseRange = 21 - (m ? Number(m[1]) : 20);
-    const margin =
-      21 - (w.doubleMargin ? baseRange * 2 : baseRange) - eff.get("critMargin") - w.critMargin;
-    const kept = Number(/→ (\d+)/.exec(res.detail)?.[1] ?? 0);
-    show({
-      ...res,
-      crit: kept >= margin,
-      label: `${res.label}${kept >= margin ? " · AMEAÇA DE CRÍTICO" : ""}`,
-    });
+      : rollExpression(
+          a.test && /d\d/.test(a.test) ? a.test : `1d20${bonus ? `+${bonus}` : ""}`,
+          a.name,
+        );
+    const kept = Number(
+      /\] → (\d+)/.exec(res.detail)?.[1] ?? /d20\[(\d+)/.exec(res.detail)?.[1] ?? 0,
+    );
+    const crit = kept >= margin;
+    const dmg = a.damage ? damageOf(a, crit) : null;
+    show(
+      {
+        ...res,
+        crit,
+        label: `${res.label}${crit ? " · CRÍTICO" : ""}`,
+        detail: `${res.detail}${dmg ? `  ·  Dano ${dmg.total}${crit ? ` (crítico x${dmg.mult})` : ""}: ${dmg.detail}` : ""}`,
+      },
+      { title: a.name, attack: res.total, damage: dmg?.total, d20: kept || undefined },
+    );
   }
 
   function rollDamage(a: Attack, crit = false) {
-    const w = weaponEffect(weaponUps(a));
-    const base = firstDamage(a.damage);
-    const mult =
-      Number(/x(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult") + w.critMult;
-    const flat = eff.get("damage") + w.damage;
-    const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
-    const count = dice ? Number(dice[1]) + (w.extraDie ? 1 : 0) : 0;
-    let expr = dice ? `${crit ? count * mult : count}d${dice[2]}${dice[3]}` : base;
-    for (const x of w.extra) {
-      const xd = /^(\d+)d(\d+)$/.exec(x.dice);
-      expr += crit && x.mult && xd ? `+${Number(xd[1]) * mult}d${xd[2]}` : `+${x.dice}`;
-    }
+    const dmg = damageOf(a, crit);
     show(
-      rollExpression(
-        `${expr}${flat ? (flat > 0 ? `+${flat}` : `${flat}`) : ""}`,
-        `Dano${crit ? ` crítico (x${mult})` : ""} — ${a.name}`,
-      ),
+      {
+        label: `Dano${crit ? ` crítico (x${dmg.mult})` : ""} — ${a.name}`,
+        detail: dmg.detail,
+        total: dmg.total,
+        crit,
+      },
+      { title: `${a.name} — dano`, damage: dmg.total, total: undefined },
     );
   }
 
@@ -998,7 +1065,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         ? TRAILS.find((t) => t.powers.some((tp) => fold(tp.name) === fold(p.name)))
         : undefined;
     const trailPatch = trail && !s.trail ? { trail: trail.name } : {};
-    set({
+    upd({
       ...trailPatch,
       abilities: [
         ...s.abilities,
@@ -1528,6 +1595,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           </div>
         )}
 
+        {grimoireAt !== null && s.inventory[grimoireAt]?.grimoire && (
+          <GrimoireBook
+            title={s.inventory[grimoireAt]!.grimoire!.title}
+            rituals={s.inventory[grimoireAt]!.grimoire!.rituals}
+            owner={s.name}
+            onClose={() => setGrimoireAt(null)}
+          />
+        )}
+
         {tab !== "descricao" && tab !== "combate" && (
           <div className="mb-3 flex items-center gap-2">
             <div className="flex flex-1 items-center gap-2 border-b border-white/15 focus-within:border-primary">
@@ -1614,9 +1690,21 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   ]}
                   defaultOpen={newIndex?.key === "attacks" && newIndex.i === i}
                   onRemove={() => removeItem("attacks", i)}
+                  headerRight={
+                    a.test || a.damage ? (
+                      <button
+                        type="button"
+                        onClick={() => attack(a)}
+                        title={`Rolar ataque e dano — ${a.name}`}
+                        className="transition-transform hover:rotate-90 hover:scale-110"
+                      >
+                        <DiceHex skin={s.diceSkin} className="size-7" />
+                      </button>
+                    ) : undefined
+                  }
                   actions={
                     <>
-                      {a.test && (
+                      {(a.test || a.damage) && (
                         <button
                           type="button"
                           className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
@@ -1763,6 +1851,30 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
           {tab === "habilidades" && (
             <>
+              {!readOnly && adoptablePowers(s) > 0 && (
+                <div className="mb-1 flex items-center gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs text-foreground">
+                  <Sparkles className="size-4 shrink-0 text-primary" />
+                  <span className="flex-1">
+                    {adoptablePowers(s)} poder(es) vieram de fora (ex.: C.R.I.S.) sem tipo. Ajustar
+                    pela versão do site separa trilha, classe e origem e liga as automações.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const a = adoptCompendium(s);
+                      upd({
+                        abilities: a.abilities,
+                        rituals: a.rituals,
+                        inventory: a.inventory,
+                        trail: a.trail,
+                      });
+                    }}
+                    className="shrink-0 rounded-md bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:brightness-110"
+                  >
+                    Ajustar pelo livro
+                  </button>
+                </div>
+              )}
               <div className="mb-1 rounded-xl border border-border bg-black/30 px-4 py-2.5">
                 <ComboField
                   l="Trilha"
@@ -1961,7 +2073,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
           {tab === "rituais" && (
             <>
-              <div className="mb-2 grid grid-cols-2 gap-2">
+              <div className="mb-2 grid grid-cols-3 gap-2">
                 <div className="relative flex items-center justify-between overflow-hidden rounded-xl border border-border bg-black/30 px-4 py-2.5">
                   <DesconjuracaoMark className="absolute -right-3 top-1/2 size-20 -translate-y-1/2 animate-[spin_60s_linear_infinite] opacity-20" />
                   <span className="relative">
@@ -1978,6 +2090,12 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   <span className={label}>PE disponível</span>
                   <span className="font-display text-xl font-bold text-foreground">
                     {pe.current}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                  <span className={label}>Rituais</span>
+                  <span className="font-display text-xl font-bold text-foreground">
+                    {s.rituals.length}
                   </span>
                 </div>
               </div>
@@ -2018,28 +2136,18 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         >
                           <Sparkles className="size-3.5" /> Conjurar
                         </button>
-                        {r.discente && (
-                          <button
-                            type="button"
-                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
-                            onClick={() => cast(r, "discente")}
-                          >
-                            Discente{" "}
-                            <span className="text-muted-foreground">(+{r.discente.cost ?? 0})</span>
-                          </button>
-                        )}
-                        {r.verdadeiro && (
-                          <button
-                            type="button"
-                            className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
-                            onClick={() => cast(r, "verdadeiro")}
-                          >
-                            Verdadeiro{" "}
-                            <span className="text-muted-foreground">
-                              (+{r.verdadeiro.cost ?? 0})
-                            </span>
-                          </button>
-                        )}
+                        {ritualModes(r)
+                          .filter((m) => m.key !== "normal")
+                          .map((m) => (
+                            <button
+                              key={m.key}
+                              type="button"
+                              className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                              onClick={() => cast(r, m.key as "discente" | "verdadeiro")}
+                            >
+                              {m.label} <span className="text-muted-foreground">(+{m.extra})</span>
+                            </button>
+                          ))}
                       </>
                     }
                     editor={
@@ -2216,6 +2324,11 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                     }
                   >
                     <div className="space-y-3">
+                      <RitualModeDice
+                        modes={ritualModes(r)}
+                        skin={s.diceSkin}
+                        onCast={(k) => cast(r, k === "normal" ? undefined : k)}
+                      />
                       <div className="flex flex-wrap items-center gap-2">
                         <ElementChip element={el} />
                         {r.circle && (
@@ -2247,32 +2360,31 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                           <b>Condição:</b> {r.condition}
                         </p>
                       )}
-                      {(r.discente || r.verdadeiro) && (
+                      {ritualModes(r).length > 1 && (
                         <div className="grid gap-2 sm:grid-cols-2">
-                          {(["discente", "verdadeiro"] as const).map((vk) => {
-                            const v = r[vk];
-                            if (!v) return null;
-                            return (
+                          {ritualModes(r)
+                            .filter((m) => m.key !== "normal")
+                            .map((m) => (
                               <div
-                                key={vk}
+                                key={m.key}
                                 className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs"
                               >
                                 <div className="font-semibold text-foreground">
-                                  {vk === "discente" ? "Discente" : "Verdadeiro"}{" "}
-                                  <span className="text-primary">+{v.cost ?? 0} PE</span>
+                                  {m.label} <span className="text-primary">+{m.extra} PE</span>
                                 </div>
                                 <div className="text-muted-foreground">
                                   {[
-                                    v.damage && `Dano ${v.damage}`,
-                                    v.text,
-                                    v.requires && `Requer ${v.requires}`,
+                                    m.damage && `Dados ${m.damage}`,
+                                    m.text,
+                                    m.requires &&
+                                      !/requer/i.test(m.text ?? "") &&
+                                      `Requer ${m.requires}`,
                                   ]
                                     .filter(Boolean)
                                     .join(" · ") || "—"}
                                 </div>
                               </div>
-                            );
-                          })}
+                            ))}
                         </div>
                       )}
                     </div>
@@ -2400,13 +2512,35 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                     ]}
                     dim={it.equipped === false}
                     headerRight={
-                      <Toggle
-                        on={it.equipped !== false}
-                        label={`${it.name} em uso`}
-                        onChange={(v) =>
-                          patchItem("inventory", i, { equipped: v ? undefined : false })
-                        }
-                      />
+                      <>
+                        {it.grimoire && (
+                          <button
+                            type="button"
+                            onClick={() => setGrimoireAt(i)}
+                            title="Abrir o grimório"
+                            className="flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                          >
+                            <BookOpen className="size-3" /> Abrir
+                          </button>
+                        )}
+                        {!readOnly && isConsumable(it) && (
+                          <button
+                            type="button"
+                            onClick={() => useItem(i)}
+                            title={`Usar 1 ${it.name}`}
+                            className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                          >
+                            Usar
+                          </button>
+                        )}
+                        <Toggle
+                          on={it.equipped !== false}
+                          label={`${it.name} em uso`}
+                          onChange={(v) =>
+                            patchItem("inventory", i, { equipped: v ? undefined : false })
+                          }
+                        />
+                      </>
                     }
                     defaultOpen={newIndex?.key === "inventory" && newIndex.i === i}
                     onRemove={() => removeItem("inventory", i)}
@@ -2465,6 +2599,24 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             </div>
                           </div>
                         )}
+                        {it.grimoire && (
+                          <GrimoireEditor
+                            value={it.grimoire}
+                            limit={Math.max(1, s.attributes["INT"] ?? 1)}
+                            onChange={(g) => patchItem("inventory", i, { grimoire: g })}
+                          />
+                        )}
+                        <label className="flex items-center gap-2 text-xs text-foreground">
+                          <input
+                            type="checkbox"
+                            className="accent-[var(--primary)]"
+                            checked={isConsumable(it)}
+                            onChange={(e) =>
+                              patchItem("inventory", i, { consumable: e.target.checked })
+                            }
+                          />
+                          Consumível (mostra o botão Usar e gasta 1 por uso)
+                        </label>
                         <TextField
                           area
                           l="Descrição / notas"
@@ -2495,6 +2647,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                     <div className="space-y-2">
                       {it.element && <ElementChip element={it.element} />}
                       <UpgradeChips list={it.upgrades} />
+                      {it.grimoire && (
+                        <p className="text-xs text-foreground/80">
+                          <b>{it.grimoire.title || "Grimório"}</b> ·{" "}
+                          {it.grimoire.rituals.length
+                            ? it.grimoire.rituals.join(", ")
+                            : "nenhum ritual escrito (Editar para escolher)"}
+                        </p>
+                      )}
                       <Prose text={it.notes} />
                       <ModChips mods={it.mods} dim={it.equipped === false || !automation} />
                     </div>
@@ -2700,6 +2860,113 @@ function OriginSkillsField({
         <p className="mt-1.5 text-[10px] text-muted-foreground">
           A origem sempre treina 2 perícias. Se uma repetir a da classe, escolha outra.
         </p>
+      )}
+    </div>
+  );
+}
+
+/** Linha de modos do ritual (como no C.R.I.S.): cada modo com dados mostra o valor e um dado para rolar. */
+function RitualModeDice({
+  modes,
+  skin,
+  onCast,
+}: {
+  modes: { key: RitualModeKey; label: string; damage?: string | undefined }[];
+  skin?: string | undefined;
+  onCast: (k: RitualModeKey) => void;
+}) {
+  const withDice = modes.filter((m) => m.damage);
+  if (!withDice.length) return null;
+  return (
+    <div className="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border border-white/10 bg-black/25 px-3 py-2">
+      {withDice.map((m) => (
+        <div key={m.key}>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {m.label}
+          </div>
+          <button
+            type="button"
+            onClick={() => onCast(m.key)}
+            title={`Conjurar ${m.label.toLowerCase()} e rolar ${m.damage}`}
+            className="group flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-primary"
+          >
+            {m.damage}
+            <DiceHex skin={skin} className="size-5 transition-transform group-hover:rotate-90" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Título e rituais escritos no grimório (1º e 2º círculos, até o Intelecto). */
+function GrimoireEditor({
+  value,
+  limit,
+  onChange,
+}: {
+  value: { title?: string; rituals: string[] };
+  limit: number;
+  onChange: (g: { title?: string; rituals: string[] }) => void;
+}) {
+  const [q, setQ] = useState("");
+  const chosen = new Set(value.rituals.map(fold));
+  const full = value.rituals.length >= limit;
+  const options = GRIMOIRE_RITUALS.filter(
+    (r) => !chosen.has(fold(r.name)) && (!q || fold(r.name).includes(fold(q))),
+  ).slice(0, 40);
+  return (
+    <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/[0.05] p-3">
+      <TextField
+        l="Nome na capa"
+        value={value.title}
+        onChange={(v) => onChange({ ...value, title: v || undefined } as typeof value)}
+      />
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <span className="font-semibold uppercase tracking-wider">Rituais escritos</span>
+        <span className={full ? "text-primary" : ""}>
+          {value.rituals.length}/{limit} (Intelecto)
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {value.rituals.map((r) => (
+          <span
+            key={r}
+            className="flex items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2 py-0.5 text-[11px] text-foreground"
+          >
+            {r}
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, rituals: value.rituals.filter((x) => x !== r) })}
+              className="text-muted-foreground hover:text-destructive"
+              aria-label={`Tirar ${r}`}
+            >
+              <X className="size-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+      {!full && (
+        <>
+          <input
+            className="w-full border-b border-white/15 bg-transparent py-1 text-xs focus:border-primary focus:outline-none"
+            placeholder="Buscar ritual de 1º ou 2º círculo..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+            {options.map((r) => (
+              <button
+                key={r.name}
+                type="button"
+                onClick={() => onChange({ ...value, rituals: [...value.rituals, r.name] })}
+                className="rounded-full border border-dashed border-white/20 px-2 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+              >
+                + {r.name} <span className="opacity-60">{r.circle}º</span>
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
