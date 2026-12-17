@@ -76,7 +76,7 @@ function PublicProfile() {
           <ArrowLeft className="size-3.5" /> Voltar
         </button>
       </div>
-      <div className="mx-auto -mt-16 max-w-3xl px-4 pb-12 sm:px-6">
+      <div className="relative z-10 mx-auto -mt-16 max-w-3xl px-4 pb-12 sm:px-6">
         <div className="flex flex-wrap items-end gap-5">
           <div className="size-32 shrink-0 overflow-hidden rounded-2xl border-4 border-background bg-gradient-to-br from-primary/30 via-card to-card shadow-[0_0_30px_-8px_var(--crimson-glow)]">
             {p.avatar_url ? (

@@ -7,6 +7,7 @@ import {
   Droplet,
   Eye,
   Ghost,
+  Wrench,
   Plus,
   Search,
   Skull,
@@ -17,6 +18,8 @@ import {
 } from "lucide-react";
 import { ELEMENT_STYLE, fold, modLabel } from "@/lib/ordem/automation";
 import {
+  ATTR_NAMES,
+  isSwap,
   ELEMENTS,
   MOD_TARGETS,
   type Element,
@@ -24,6 +27,15 @@ import {
   type ModTarget,
 } from "@/lib/ordem/types";
 import { OP_SKILLS_LIST } from "@/lib/ordem/skills";
+import { parseMods } from "@/lib/ordem/parse-mod";
+import {
+  SLOT_LABEL,
+  categoryStep,
+  findUpgrade,
+  upgradesFor,
+  type AppliedUpgrade,
+  type UpgradeSlot,
+} from "@/lib/ordem/item-mods";
 
 export function ElementIcon({
   element,
@@ -167,7 +179,15 @@ export function ModsEditor({
               aria-label="O que modifica"
               className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
               value={m.target}
-              onChange={(e) => patch(i, { target: e.target.value as ModTarget })}
+              onChange={(e) => {
+                const target = e.target.value as ModTarget;
+                patch(
+                  i,
+                  isSwap(target)
+                    ? { target, value: 0, attr: m.attr ?? "VIG", scaling: "flat" }
+                    : { target, attr: undefined },
+                );
+              }}
             >
               {TARGET_GROUPS.map((g) => (
                 <optgroup key={g.label} label={g.label} className="bg-card">
@@ -179,25 +199,42 @@ export function ModsEditor({
                 </optgroup>
               ))}
             </select>
-            <input
-              type="number"
-              aria-label="Valor"
-              className="w-16 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-center text-xs text-foreground focus:border-primary focus:outline-none"
-              value={m.value}
-              onChange={(e) => patch(i, { value: Number(e.target.value) })}
-            />
-            <label
-              className="flex items-center gap-1 text-[11px] text-muted-foreground"
-              title="Multiplica pelo NEX (a cada 5%)"
-            >
-              <input
-                type="checkbox"
-                className="accent-[var(--primary)]"
-                checked={m.scaling === "perNex"}
-                onChange={(e) => patch(i, { scaling: e.target.checked ? "perNex" : "flat" })}
-              />
-              por NEX
-            </label>
+            {isSwap(m.target) ? (
+              <select
+                aria-label="Atributo usado"
+                className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                value={m.attr ?? "VIG"}
+                onChange={(e) => patch(i, { attr: e.target.value })}
+              >
+                {Object.entries(ATTR_NAMES).map(([k, n]) => (
+                  <option key={k} value={k} className="bg-card">
+                    usa {n}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <>
+                <input
+                  type="number"
+                  aria-label="Valor"
+                  className="w-16 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-center text-xs text-foreground focus:border-primary focus:outline-none"
+                  value={m.value}
+                  onChange={(e) => patch(i, { value: Number(e.target.value) })}
+                />
+                <label
+                  className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                  title="Multiplica pelo NEX (a cada 5%)"
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-[var(--primary)]"
+                    checked={m.scaling === "perNex"}
+                    onChange={(e) => patch(i, { scaling: e.target.checked ? "perNex" : "flat" })}
+                  />
+                  por NEX
+                </label>
+              </>
+            )}
             <button
               type="button"
               aria-label="Remover automação"
@@ -216,6 +253,56 @@ export function ModsEditor({
       >
         <Plus className="size-3" /> Adicionar modificação
       </button>
+      <WrittenMods onAdd={(m) => onChange([...list, ...m])} />
+    </div>
+  );
+}
+
+/** Campo livre: a pessoa escreve a modificação e o sistema transforma em automação. */
+function WrittenMods({ onAdd }: { onAdd: (m: Modifier[]) => void }) {
+  const [text, setText] = useState("");
+  const preview = useMemo(() => parseMods(text), [text]);
+  const apply = () => {
+    if (!preview.length) return;
+    onAdd(preview);
+    setText("");
+  };
+  return (
+    <div className="mt-3 border-t border-white/5 pt-3">
+      <div className="flex gap-2">
+        <input
+          aria-label="Escrever modificação"
+          className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
+          placeholder='Escreva: "Vigor no lugar de Presença no PE e DT", "+2 Defesa, +1 Luta"...'
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            }
+          }}
+        />
+        <button
+          type="button"
+          disabled={!preview.length}
+          onClick={apply}
+          className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+        >
+          Aplicar
+        </button>
+      </div>
+      {text.trim() && (
+        <div className="mt-1.5 text-[11px] text-muted-foreground">
+          {preview.length ? (
+            <span className="flex flex-wrap items-center gap-1">
+              Entendi: <ModChips mods={preview} />
+            </span>
+          ) : (
+            "Não entendi ainda — cite o alvo (Defesa, DT, PE, uma perícia...) e o valor ou o atributo."
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -422,5 +509,186 @@ export function CompendiumPicker({
         </div>
       </div>
     </Portal>
+  );
+}
+
+/**
+ * Modificações e maldições de um item. Só lista as que cabem no tipo do item;
+ * ao aplicar/remover, avisa quanto a categoria e os espaços mudam.
+ */
+export function UpgradesEditor({
+  slots,
+  value,
+  onChange,
+}: {
+  slots: UpgradeSlot[];
+  value?: AppliedUpgrade[] | undefined;
+  onChange: (list: AppliedUpgrade[], categoryDelta: number, spacesDelta: number) => void;
+}) {
+  const list = value ?? [];
+  if (!slots.length)
+    return (
+      <p className="text-[11px] text-muted-foreground">
+        Modificações e maldições só valem para armas, munições, proteções e acessórios (kits,
+        utensílios e vestimentas). Mude o tipo do item para ver as opções.
+      </p>
+    );
+  const has = (n: string, k: string) => list.some((u) => u.name === n && u.kind === k);
+  const add = (kind: "mod" | "curse", name: string) => {
+    const u = upgradesFor(slots, kind).find((x) => x.name === name);
+    if (!u) return;
+    onChange([...list, { name, kind }], categoryStep(list, kind), u.spaces ?? 0);
+  };
+  const remove = (i: number) => {
+    const a = list[i]!;
+    const rest = list.filter((_, j) => j !== i);
+    onChange(rest, -categoryStep(rest, a.kind), -(findUpgrade(a)?.spaces ?? 0));
+  };
+  const sel =
+    "min-w-0 flex-1 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-foreground focus:border-primary focus:outline-none";
+  return (
+    <div className="rounded-xl border border-dashed border-white/10 bg-black/20 p-3">
+      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <Wrench className="size-3 text-primary" /> Modificações e maldições
+        <span className="font-normal normal-case tracking-normal">
+          — {slots.map((s) => SLOT_LABEL[s]).join(" / ")}
+        </span>
+      </div>
+      {list.length > 0 && (
+        <div className="mb-2 space-y-1.5">
+          {list.map((a, i) => {
+            const u = findUpgrade(a);
+            const st = u?.element ? ELEMENT_STYLE[u.element] : null;
+            return (
+              <div
+                key={`${a.kind}-${a.name}`}
+                className="flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 text-xs"
+                style={
+                  st
+                    ? { borderColor: st.border, background: st.bg }
+                    : { borderColor: "oklch(1 0 0 / 0.1)" }
+                }
+              >
+                {u?.element ? (
+                  <ElementIcon element={u.element} className="size-3.5" />
+                ) : (
+                  <Wrench className="size-3 text-primary" />
+                )}
+                <span
+                  className="font-semibold text-foreground"
+                  style={st ? { color: st.color } : {}}
+                >
+                  {a.kind === "curse" ? "Maldição: " : ""}
+                  {a.name}
+                </span>
+                <span className="min-w-0 flex-1 text-muted-foreground">{u?.summary}</span>
+                {u?.skill && (
+                  <select
+                    aria-label="Perícia"
+                    className="rounded-md border border-white/10 bg-black/40 px-1.5 py-1 text-[11px] text-foreground"
+                    value={a.skill ?? ""}
+                    onChange={(e) =>
+                      onChange(
+                        list.map((x, j) =>
+                          j === i ? { ...x, skill: e.target.value || undefined } : x,
+                        ) as AppliedUpgrade[],
+                        0,
+                        0,
+                      )
+                    }
+                  >
+                    <option value="" className="bg-card">
+                      Escolher perícia…
+                    </option>
+                    {OP_SKILLS_LIST.map((n) => (
+                      <option key={n} value={n} className="bg-card">
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Remover ${a.name}`}
+                  onClick={() => remove(i)}
+                  className="p-0.5 text-muted-foreground hover:text-destructive"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <select
+          aria-label="Adicionar modificação"
+          className={sel}
+          value=""
+          onChange={(e) => add("mod", e.target.value)}
+        >
+          <option value="" className="bg-card">
+            + Modificação (+I na categoria)
+          </option>
+          {upgradesFor(slots, "mod")
+            .filter((u) => !has(u.name, "mod"))
+            .map((u) => (
+              <option key={u.name} value={u.name} className="bg-card">
+                {u.name} — {u.summary}
+              </option>
+            ))}
+        </select>
+        <select
+          aria-label="Adicionar maldição"
+          className={sel}
+          value=""
+          onChange={(e) => add("curse", e.target.value)}
+        >
+          <option value="" className="bg-card">
+            + Maldição ({list.some((u) => u.kind === "curse") ? "+I" : "+II"} na categoria)
+          </option>
+          {upgradesFor(slots, "curse")
+            .filter((u) => !has(u.name, "curse"))
+            .map((u) => (
+              <option key={u.name} value={u.name} className="bg-card">
+                {u.element} · {u.name} — {u.summary}
+              </option>
+            ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+/** Modificações/maldições aplicadas, em etiquetas. */
+export function UpgradeChips({ list }: { list?: AppliedUpgrade[] | undefined }) {
+  if (!list?.length) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {list.map((a) => {
+        const u = findUpgrade(a);
+        const st = u?.element ? ELEMENT_STYLE[u.element] : null;
+        return (
+          <span
+            key={`${a.kind}-${a.name}`}
+            title={u?.summary}
+            className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+            style={
+              st
+                ? { borderColor: st.border, color: st.color, background: st.bg }
+                : { borderColor: "oklch(1 0 0 / 0.15)", color: "oklch(0.85 0 0)" }
+            }
+          >
+            {u?.element ? (
+              <ElementIcon element={u.element} className="size-2.5" />
+            ) : (
+              <Wrench className="size-2.5" />
+            )}
+            {a.name}
+            {a.skill ? ` (${a.skill})` : ""}
+          </span>
+        );
+      })}
+    </span>
   );
 }

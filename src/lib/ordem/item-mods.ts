@@ -1,0 +1,300 @@
+// Modificações e maldições que se aplicam a um item (Ordem Paranormal).
+// Cada modificação sobe a categoria do item em I; a 1ª maldição sobe em II e as seguintes em I.
+// Modificações iguais não se acumulam. Resumos escritos para o site.
+
+import { CURSE_DATA, ITEMS } from "./items";
+import type { Element, Modifier } from "./types";
+
+/** Tipo de item que pode receber a modificação. */
+export type UpgradeSlot = "melee" | "firearm" | "ammo" | "protection" | "accessory";
+
+export const SLOT_LABEL: Record<UpgradeSlot, string> = {
+  melee: "Arma corpo a corpo / disparo",
+  firearm: "Arma de fogo",
+  ammo: "Munição",
+  protection: "Proteção",
+  accessory: "Acessório",
+};
+
+/** Efeito só na arma (rolagens daquele ataque). */
+export type WeaponEffect = {
+  attack?: number;
+  damage?: number;
+  critMargin?: number;
+  critMult?: number;
+  /** +1 dado do mesmo tipo do dano base */
+  extraDie?: boolean;
+  /** dano extra (ex.: "1d8"); multiplicado no crítico se extraMult */
+  extraDamage?: string;
+  extraMult?: boolean;
+  /** dobra a margem de ameaça (Predadora) */
+  doubleMargin?: boolean;
+};
+
+export type ItemUpgrade = {
+  name: string;
+  kind: "mod" | "curse";
+  slots: UpgradeSlot[];
+  summary: string;
+  element?: Element;
+  weapon?: WeaponEffect;
+  /** automações gerais enquanto o item está em uso (proteções, acessórios) */
+  mods?: Modifier[];
+  /** muda os espaços ocupados */
+  spaces?: number;
+  /** pede uma perícia: "add" dá +2 numa perícia nova; "raise" eleva o bônus do item para +5 */
+  skill?: "add" | "raise";
+};
+
+const MODS: ItemUpgrade[] = [
+  // Armas corpo a corpo e de disparo
+  {
+    name: "Certeira",
+    kind: "mod",
+    slots: ["melee"],
+    summary: "+2 em testes de ataque.",
+    weapon: { attack: 2 },
+  },
+  {
+    name: "Cruel",
+    kind: "mod",
+    slots: ["melee"],
+    summary: "+2 em rolagens de dano.",
+    weapon: { damage: 2 },
+  },
+  {
+    name: "Perigosa",
+    kind: "mod",
+    slots: ["melee"],
+    summary: "+2 na margem de ameaça.",
+    weapon: { critMargin: 2 },
+  },
+  {
+    name: "Discreta",
+    kind: "mod",
+    slots: ["melee", "firearm", "protection"],
+    summary: "+5 para ser ocultada e ocupa 1 espaço a menos.",
+    spaces: -1,
+  },
+  {
+    name: "Tática",
+    kind: "mod",
+    slots: ["melee", "firearm"],
+    summary: "Pode sacar como ação livre.",
+  },
+  // Armas de fogo
+  {
+    name: "Alongada",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "+2 em testes de ataque.",
+    weapon: { attack: 2 },
+  },
+  {
+    name: "Calibre Grosso",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "Dano aumenta em mais um dado do mesmo tipo.",
+    weapon: { extraDie: true },
+  },
+  {
+    name: "Compensador",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "Anula a penalidade por rajadas.",
+  },
+  {
+    name: "Ferrolho Automático",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "A arma se torna automática.",
+  },
+  {
+    name: "Mira Laser",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "+2 na margem de ameaça.",
+    weapon: { critMargin: 2 },
+  },
+  {
+    name: "Mira Telescópica",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "Aumenta o alcance da arma e do Ataque Furtivo.",
+  },
+  {
+    name: "Silenciador",
+    kind: "mod",
+    slots: ["firearm"],
+    summary: "Reduz a penalidade em Furtividade para se esconder depois de atacar.",
+  },
+  { name: "Visão de Calor", kind: "mod", slots: ["firearm"], summary: "Ignora camuflagem." },
+  // Munições (valem para a arma que as usa)
+  {
+    name: "Dum Dum",
+    kind: "mod",
+    slots: ["ammo", "firearm"],
+    summary: "+1 no multiplicador de crítico.",
+    weapon: { critMult: 1 },
+  },
+  {
+    name: "Explosiva",
+    kind: "mod",
+    slots: ["ammo", "firearm"],
+    summary: "+2d6 de dano.",
+    weapon: { extraDamage: "2d6" },
+  },
+  // Proteções
+  {
+    name: "Antibombas",
+    kind: "mod",
+    slots: ["protection"],
+    summary: "+5 em testes de resistência contra efeitos de área.",
+  },
+  {
+    name: "Blindada",
+    kind: "mod",
+    slots: ["protection"],
+    summary: "Resistência a dano 5; +1 espaço.",
+    spaces: 1,
+  },
+  {
+    name: "Reforçada",
+    kind: "mod",
+    slots: ["protection"],
+    summary: "+2 na Defesa; +1 espaço.",
+    spaces: 1,
+    mods: [{ target: "defense", value: 2 }],
+  },
+  // Acessórios (kits, utensílios, vestimentas)
+  {
+    name: "Aprimorado",
+    kind: "mod",
+    slots: ["accessory"],
+    summary: "O bônus de perícia do acessório sobe para +5.",
+    skill: "raise",
+  },
+  {
+    name: "Discreto",
+    kind: "mod",
+    slots: ["accessory"],
+    summary: "+5 em Crime para ocultar e ocupa 1 espaço a menos.",
+    spaces: -1,
+  },
+  {
+    name: "Função Adicional",
+    kind: "mod",
+    slots: ["accessory"],
+    summary: "+2 em uma perícia adicional (aprovada pelo mestre).",
+    skill: "add",
+  },
+  {
+    name: "Instrumental",
+    kind: "mod",
+    slots: ["accessory"],
+    summary: "Funciona como um kit de perícia.",
+  },
+];
+
+/** Efeitos de arma das maldições que dá para automatizar. */
+const CURSE_WEAPON: Record<string, WeaponEffect> = {
+  Erosiva: { extraDamage: "1d8" },
+  Lancinante: { extraDamage: "1d8", extraMult: true },
+  Predadora: { doubleMargin: true },
+};
+
+const CURSES: ItemUpgrade[] = CURSE_DATA.map(([name, element, applies, summary, mods]) => {
+  const real = (mods ?? []).filter((m) => m.value !== 0);
+  return {
+    name,
+    kind: "curse" as const,
+    slots: (applies === "arma"
+      ? ["melee", "firearm"]
+      : applies === "proteção"
+        ? ["protection"]
+        : ["accessory"]) as UpgradeSlot[],
+    summary,
+    element,
+    ...(CURSE_WEAPON[name] ? { weapon: CURSE_WEAPON[name] } : {}),
+    ...(real.length ? { mods: real } : {}),
+  };
+});
+
+export const ITEM_UPGRADES: ItemUpgrade[] = [...MODS, ...CURSES];
+
+/** O que fica gravado no item. */
+export type AppliedUpgrade = { name: string; kind: "mod" | "curse"; skill?: string };
+
+const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+const ACCESSORY = /^(kit|utensilio|vestimenta)/;
+
+/** Em que tipos de modificação o item se encaixa (pelo livro, ou pelo tipo escrito na ficha). */
+export function itemSlots(it: { name: string; category?: string | undefined }): UpgradeSlot[] {
+  const book = ITEMS.find((b) => fold(b.name) === fold(it.name));
+  if (book) {
+    if (book.kind === "Arma") return /fogo/.test(fold(book.group ?? "")) ? ["firearm"] : ["melee"];
+    if (book.kind === "Munição") return ["ammo"];
+    if (book.kind === "Proteção") return ["protection"];
+    if (book.kind === "Geral" && ACCESSORY.test(fold(book.name))) return ["accessory"];
+    return [];
+  }
+  const c = fold(it.category ?? "");
+  if (c.startsWith("arma")) return ["melee", "firearm"];
+  if (c.startsWith("muni")) return ["ammo"];
+  if (c.startsWith("prote")) return ["protection"];
+  if (c.startsWith("geral") || c.startsWith("acess")) return ["accessory"];
+  return [];
+}
+
+export function upgradesFor(slots: UpgradeSlot[], kind: "mod" | "curse") {
+  return ITEM_UPGRADES.filter((u) => u.kind === kind && u.slots.some((s) => slots.includes(s)));
+}
+
+export function findUpgrade(a: AppliedUpgrade) {
+  return ITEM_UPGRADES.find((u) => u.kind === a.kind && u.name === a.name);
+}
+
+/** Quanto a categoria sobe ao aplicar (delta > 0) ou tirar uma modificação/maldição. */
+export function categoryStep(list: AppliedUpgrade[], kind: "mod" | "curse") {
+  if (kind === "mod") return 1;
+  return list.some((u) => u.kind === "curse") ? 1 : 2;
+}
+
+/** Automações gerais das modificações aplicadas (Reforçada, Função Adicional...). */
+export function upgradeMods(list: AppliedUpgrade[] | undefined): Modifier[] {
+  const out: Modifier[] = [];
+  for (const a of list ?? []) {
+    const u = findUpgrade(a);
+    if (!u) continue;
+    out.push(...(u.mods ?? []));
+    if (u.skill && a.skill)
+      out.push({ target: `skill:${a.skill}`, value: u.skill === "add" ? 2 : 3 });
+  }
+  return out;
+}
+
+/** Soma os efeitos de arma das modificações aplicadas. */
+export function weaponEffect(list: AppliedUpgrade[] | undefined) {
+  const out = {
+    attack: 0,
+    damage: 0,
+    critMargin: 0,
+    critMult: 0,
+    extraDie: false,
+    doubleMargin: false,
+    extra: [] as { dice: string; mult: boolean }[],
+  };
+  for (const a of list ?? []) {
+    const w = findUpgrade(a)?.weapon;
+    if (!w) continue;
+    out.attack += w.attack ?? 0;
+    out.damage += w.damage ?? 0;
+    out.critMargin += w.critMargin ?? 0;
+    out.critMult += w.critMult ?? 0;
+    out.extraDie ||= !!w.extraDie;
+    out.doubleMargin ||= !!w.doubleMargin;
+    if (w.extraDamage) out.extra.push({ dice: w.extraDamage, mult: !!w.extraMult });
+  }
+  return out;
+}

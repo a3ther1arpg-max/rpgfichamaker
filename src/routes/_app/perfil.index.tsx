@@ -221,7 +221,7 @@ function PerfilPage() {
         />
       </div>
 
-      <div className="mx-auto -mt-16 max-w-4xl px-4 pb-12 sm:px-6">
+      <div className="relative z-10 mx-auto -mt-16 max-w-4xl px-4 pb-12 sm:px-6">
         <div className="relative flex flex-wrap items-end gap-5">
           <button
             type="button"

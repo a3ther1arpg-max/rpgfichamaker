@@ -180,7 +180,7 @@ type C = [
   summary: string,
   mods?: CompendiumItem["mods"],
 ];
-const curses: C[] = [
+export const CURSE_DATA: C[] = [
   [
     "Antielemento",
     "Conhecimento",
@@ -449,7 +449,7 @@ export const ITEMS: CompendiumItem[] = [
     ...(name === "Mochila militar" ? { mods: [{ target: "spaces" as const, value: 2 }] } : {}),
   })),
   ...modifications,
-  ...curses.map(([name, element, applies, summary, mods]) => ({
+  ...CURSE_DATA.map(([name, element, applies, summary, mods]) => ({
     name: `Maldição: ${name}`,
     kind: "Amaldiçoado" as const,
     category: 2,

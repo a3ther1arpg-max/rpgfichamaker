@@ -309,11 +309,12 @@ function FichasPage() {
                 }}
                 className="group relative flex animate-rise overflow-hidden rounded-2xl border border-border bg-card/70 hover-crimson"
               >
-                <Link to="/fichas/$id" params={{ id: r.id }} className="block shrink-0">
+                <Link to="/fichas/$id" params={{ id: r.id }} className="flex shrink-0">
                   <CharacterAvatar
                     name={s.name}
                     image={s.image}
-                    className="h-full min-h-32 w-28 rounded-none border-0 border-r border-white/[0.06]"
+                    wrapperClassName="flex"
+                    className="min-h-32 w-28 rounded-none border-0 border-r border-white/[0.06]"
                   />
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col p-4">

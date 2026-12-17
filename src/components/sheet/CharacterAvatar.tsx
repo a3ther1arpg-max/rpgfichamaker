@@ -9,11 +9,14 @@ export function CharacterAvatar({
   image,
   onChange,
   className = "size-24",
+  wrapperClassName = "",
 }: {
   name: string;
   image?: string | undefined;
   onChange?: ((url: string | undefined) => void) | undefined;
   className?: string;
+  /** classe do contêiner (ex.: "h-full" para a foto ocupar a altura do cartão) */
+  wrapperClassName?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +32,9 @@ export function CharacterAvatar({
       if (!u.user) throw new Error("Sessão expirada.");
       const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
       const path = `${u.user.id}/${crypto.randomUUID()}.${ext}`;
-      const { error: upErr } = await supabase.storage.from("avatars").upload(path, file, { contentType: file.type });
+      const { error: upErr } = await supabase.storage
+        .from("avatars")
+        .upload(path, file, { contentType: file.type });
       if (upErr) throw upErr;
       onChange?.(supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl);
     } catch (e) {
@@ -40,7 +45,7 @@ export function CharacterAvatar({
   }
 
   return (
-    <div className="shrink-0">
+    <div className={`shrink-0 ${wrapperClassName}`}>
       <button
         type="button"
         disabled={!onChange || busy}
@@ -51,11 +56,17 @@ export function CharacterAvatar({
         {image ? (
           <img src={image} alt={name} className="size-full object-cover" loading="lazy" />
         ) : (
-          <span className="flex size-full items-center justify-center font-logo text-3xl font-black text-foreground/80">{(name || "?").slice(0, 1).toUpperCase()}</span>
+          <span className="flex size-full items-center justify-center font-logo text-3xl font-black text-foreground/80">
+            {(name || "?").slice(0, 1).toUpperCase()}
+          </span>
         )}
         {onChange && (
           <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100">
-            {busy ? <Loader2 className="size-5 animate-spin text-white" /> : <Camera className="size-5 text-white" />}
+            {busy ? (
+              <Loader2 className="size-5 animate-spin text-white" />
+            ) : (
+              <Camera className="size-5 text-white" />
+            )}
           </span>
         )}
       </button>

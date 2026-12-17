@@ -34,6 +34,9 @@ export type ModTarget =
   | "displacement"
   | "spaces"
   | "ritualCost"
+  | "pvAttr"
+  | "peAttr"
+  | "dtAttr"
   | `skill:${string}`
   | `attr:${string}`;
 
@@ -42,6 +45,21 @@ export type Modifier = {
   value: number;
   /** "flat" soma uma vez; "perNex" multiplica pelo nível de NEX (NEX/5). */
   scaling?: "flat" | "perNex";
+  /** Troca de atributo (alvos pvAttr/peAttr/dtAttr): qual atributo passa a ser usado no cálculo. */
+  attr?: string | undefined;
+};
+
+/** Alvos que trocam o atributo de um cálculo em vez de somar um número. */
+export const SWAP_TARGETS = ["pvAttr", "peAttr", "dtAttr"] as const;
+export type SwapTarget = (typeof SWAP_TARGETS)[number];
+export const isSwap = (t: string): t is SwapTarget =>
+  (SWAP_TARGETS as readonly string[]).includes(t);
+export const ATTR_NAMES: Record<string, string> = {
+  AGI: "Agilidade",
+  FOR: "Força",
+  INT: "Intelecto",
+  PRE: "Presença",
+  VIG: "Vigor",
 };
 
 export const MOD_TARGETS: { key: ModTarget; label: string }[] = [
@@ -60,6 +78,9 @@ export const MOD_TARGETS: { key: ModTarget; label: string }[] = [
   { key: "displacement", label: "Deslocamento (m)" },
   { key: "spaces", label: "Espaços de inventário" },
   { key: "ritualCost", label: "Custo de rituais (PE)" },
+  { key: "peAttr", label: "Atributo usado no cálculo de PE" },
+  { key: "dtAttr", label: "Atributo usado na DT" },
+  { key: "pvAttr", label: "Atributo usado no cálculo de PV" },
   { key: "attr:AGI", label: "Agilidade" },
   { key: "attr:FOR", label: "Força" },
   { key: "attr:INT", label: "Intelecto" },

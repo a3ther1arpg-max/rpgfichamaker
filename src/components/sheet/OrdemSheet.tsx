@@ -15,6 +15,7 @@ import {
   Dices,
   Flame,
   Plus,
+  X,
   RotateCcw,
   Search,
   Shield,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import {
   OP_NEX_VALUES,
+  attrSwaps,
   derivedStats,
   nexLevel,
   type Attack,
@@ -45,7 +47,15 @@ import {
 } from "@/lib/ordem/compendium";
 import { RITUALS } from "@/lib/ordem/rituals";
 import { CATEGORY_LABEL, ITEMS } from "@/lib/ordem/items";
-import { ABILITY_TAGS, MOD_TARGETS, type AbilityTag, type ModTarget } from "@/lib/ordem/types";
+import { itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
+import { OP_SKILLS_LIST } from "@/lib/ordem/skills";
+import {
+  ABILITY_TAGS,
+  ATTR_NAMES,
+  MOD_TARGETS,
+  type AbilityTag,
+  type ModTarget,
+} from "@/lib/ordem/types";
 
 const targetLabel = (t: ModTarget) =>
   MOD_TARGETS.find((m) => m.key === t)?.label ?? t.replace(/^skill:|^attr:/, "");
@@ -55,6 +65,7 @@ import {
   combatWeapons,
   computeEffective,
   fold,
+  modLabel,
   syncProgression,
   type Effective,
 } from "@/lib/ordem/automation";
@@ -67,6 +78,8 @@ import {
   ModChips,
   ModsEditor,
   Toggle,
+  UpgradeChips,
+  UpgradesEditor,
   type PickerEntry,
 } from "./OrdemParts";
 import { CharacterAvatar } from "./CharacterAvatar";
@@ -706,7 +719,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const dBase = useMemo(() => derivedStats(s), [s]);
   const rows = useMemo(() => skillRows(s.skills, eff), [s.skills, eff]);
   const automation = s.automation !== false;
-  const PRE = eff.attributes["PRE"] ?? 0;
+  const swaps = useMemo(() => attrSwaps(s), [s]);
+  const PRE = eff.attributes[swaps.dt] ?? 0;
   const peTurn = (d.peLimit ?? 0) + eff.get("peTurn");
   const ritualDC = 10 + (d.peLimit ?? 0) + PRE + eff.get("dt");
   const defense = s.defense + eff.get("defense");
@@ -756,6 +770,42 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     const rest = s.skills.filter((sk) => fold(sk.name) !== fold(name));
     const keep = gradeValue(grade) > 0 || other !== 0;
     set({ skills: keep ? [...rest, { name, attribute: attr, grade, bonus: total }] : rest });
+  }
+
+  /** Perícias do poder de origem: escolher treina a perícia; tirar volta a destreinada. */
+  function setOriginSkills(i: number, next: string[], added?: string, removed?: string) {
+    let skills = s.skills;
+    const train = (name: string, grade: string) => {
+      const row = rows.find((r) => fold(r.name) === fold(name));
+      const other = row?.other ?? 0;
+      const rest = skills.filter((sk) => fold(sk.name) !== fold(name));
+      const keep = gradeValue(grade) > 0 || other !== 0;
+      skills = keep
+        ? [
+            ...rest,
+            {
+              name: row?.name ?? name,
+              ...(row?.attr ? { attribute: row.attr } : {}),
+              grade,
+              bonus: gradeValue(grade) + other,
+            },
+          ]
+        : rest;
+    };
+    if (added) {
+      const row = rows.find((r) => fold(r.name) === fold(added));
+      if (!row || gradeValue(row.grade) === 0) train(added, "Treinado");
+    }
+    if (removed) {
+      const row = rows.find((r) => fold(r.name) === fold(removed));
+      if (row && fold(row.grade ?? "") === "treinado") train(removed, "Destreinado");
+    }
+    set({
+      skills,
+      abilities: s.abilities.map((x, j) =>
+        j === i ? { ...x, skills: next.length ? next : undefined } : x,
+      ) as Named[],
+    });
   }
 
   const rollSkill = (name: string, attr: string, bonus: number) =>
@@ -823,15 +873,26 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     );
   }
 
+  /** Item do inventário com o mesmo nome da arma (onde ficam as modificações dela). */
+  const invWeapon = (a: Attack) => s.inventory.find((it) => fold(it.name) === fold(a.name));
+  /** Modificações e maldições que valem para este ataque. */
+  const weaponUps = (a: Attack) => {
+    const all = [...(a.upgrades ?? []), ...(invWeapon(a)?.upgrades ?? [])];
+    return all.filter((u, i) => all.findIndex((x) => x.name === u.name && x.kind === u.kind) === i);
+  };
+
   function attack(a: Attack) {
+    const w = weaponEffect(weaponUps(a));
     const sk = rows.find((r) => fold(r.name) === fold(a.test ?? ""));
-    const bonus = (sk?.total ?? 0) + eff.get("attack");
+    const bonus = (sk?.total ?? 0) + eff.get("attack") + w.attack;
     const res = sk
       ? rollOrdemTest(`${a.name} (${sk.name})`, eff.attributes[sk.attr] ?? 0, bonus)
       : rollExpression(a.test ?? "1d20", a.name);
     // Margem de ameaça: "19", "19/x3" ou "x3" (20). Automação soma na margem.
     const m = /^(\d+)/.exec(a.critical ?? "");
-    const margin = (m ? Number(m[1]) : 20) - eff.get("critMargin");
+    const baseRange = 21 - (m ? Number(m[1]) : 20);
+    const margin =
+      21 - (w.doubleMargin ? baseRange * 2 : baseRange) - eff.get("critMargin") - w.critMargin;
     const kept = Number(/→ (\d+)/.exec(res.detail)?.[1] ?? 0);
     show({
       ...res,
@@ -841,11 +902,18 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   }
 
   function rollDamage(a: Attack, crit = false) {
+    const w = weaponEffect(weaponUps(a));
     const base = firstDamage(a.damage);
-    const mult = Number(/x(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult");
-    const flat = eff.get("damage");
+    const mult =
+      Number(/x(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult") + w.critMult;
+    const flat = eff.get("damage") + w.damage;
     const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
-    const expr = crit && dice ? `${Number(dice[1]) * mult}d${dice[2]}${dice[3]}` : base;
+    const count = dice ? Number(dice[1]) + (w.extraDie ? 1 : 0) : 0;
+    let expr = dice ? `${crit ? count * mult : count}d${dice[2]}${dice[3]}` : base;
+    for (const x of w.extra) {
+      const xd = /^(\d+)d(\d+)$/.exec(x.dice);
+      expr += crit && x.mult && xd ? `+${Number(xd[1]) * mult}d${xd[2]}` : `+${x.dice}`;
+    }
     show(
       rollExpression(
         `${expr}${flat ? (flat > 0 ? `+${flat}` : `${flat}`) : ""}`,
@@ -913,7 +981,11 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           ? `Dano ${it.damage} · Crítico ${it.critical} · Alcance ${it.range} · Tipo ${it.damageType}`
           : it.summary,
         element: it.element,
-      })),
+      })).filter((_, i) => {
+        // modificações e maldições agora são aplicadas dentro de cada item
+        const it = ITEMS[i]!;
+        return it.kind !== "Modificação" && !it.name.startsWith("Maldição:");
+      }),
     [],
   );
 
@@ -1224,7 +1296,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
         <div className="space-y-3">
           <ResourceBar
-            title="Vida"
+            title={swaps.pv !== "VIG" ? `Vida (${ATTR_NAMES[swaps.pv] ?? swaps.pv})` : "Vida"}
             pool={s.pv}
             bonus={eff.get("pvMax")}
             allowTemp
@@ -1241,7 +1313,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             onChange={(v) => set({ san: v })}
           />
           <ResourceBar
-            title="Esforço"
+            title={swaps.pe !== "PRE" ? `Esforço (${ATTR_NAMES[swaps.pe] ?? swaps.pe})` : "Esforço"}
             pool={pe}
             bonus={eff.get("peMax")}
             allowTemp
@@ -1307,7 +1379,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   className="rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-foreground/80"
                   title={src.name}
                 >
-                  <b className="text-primary">{signed(src.amount)}</b> {targetLabel(src.mod.target)}{" "}
+                  {src.mod.attr ? (
+                    <b className="text-primary">{modLabel(src.mod)}</b>
+                  ) : (
+                    <>
+                      <b className="text-primary">{signed(src.amount)}</b>{" "}
+                      {targetLabel(src.mod.target)}
+                    </>
+                  )}{" "}
                   · {src.name}
                 </span>
               ))}
@@ -1526,7 +1605,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   key={i}
                   title={a.name}
                   icon={<Swords className="size-3.5 shrink-0 text-muted-foreground" />}
-                  chips={[a.test, a.damage, a.critical && `Crít. ${a.critical}`, a.range]}
+                  chips={[
+                    a.test,
+                    a.damage,
+                    a.critical && `Crít. ${a.critical}`,
+                    a.range,
+                    ...weaponUps(a).map((u) => u.name),
+                  ]}
                   defaultOpen={newIndex?.key === "attacks" && newIndex.i === i}
                   onRemove={() => removeItem("attacks", i)}
                   actions={
@@ -1621,6 +1706,33 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         />
                         Arma natural ou de poder (não ocupa o inventário)
                       </label>
+                      {!a.natural && (
+                        <div className="col-span-2">
+                          {invWeapon(a) ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              Modificações e maldições desta arma ficam no item do Inventário.
+                            </p>
+                          ) : (
+                            <UpgradesEditor
+                              slots={itemSlots({ name: a.name, category: "Arma" })}
+                              value={a.upgrades}
+                              onChange={(list, dc, ds) => {
+                                const book = ITEMS.find(
+                                  (b) => b.kind === "Arma" && fold(b.name) === fold(a.name),
+                                );
+                                patchItem("attacks", i, {
+                                  upgrades: list.length ? list : undefined,
+                                  itemCategory: Math.max(
+                                    0,
+                                    Math.min(4, (a.itemCategory ?? book?.category ?? 0) + dc),
+                                  ),
+                                  spaces: Math.max(0, (a.spaces ?? book?.spaces ?? 1) + ds),
+                                });
+                              }}
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                   }
                 >
@@ -1780,6 +1892,19 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             )}
                             <Prose text={a.description} />
                             <ModChips mods={a.mods} dim={a.active === false || !automation} />
+                            {a.tag === "Origem" && (
+                              <OriginSkillsField
+                                picked={a.skills ?? []}
+                                suggested={
+                                  ORIGINS.find((o) => fold(o.name) === fold(s.origin ?? ""))
+                                    ?.skills ?? []
+                                }
+                                readOnly={!!readOnly}
+                                onChange={(next, added, removed) =>
+                                  setOriginSkills(i, next, added, removed)
+                                }
+                              />
+                            )}
                             {a.uses && (
                               <div className="flex items-center gap-2 text-xs">
                                 <span className={label}>Usos</span>
@@ -1839,7 +1964,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
               <div className="mb-2 grid grid-cols-2 gap-2">
                 <div className="relative flex items-center justify-between overflow-hidden rounded-xl border border-border bg-black/30 px-4 py-2.5">
                   <DesconjuracaoMark className="absolute -right-3 top-1/2 size-20 -translate-y-1/2 animate-[spin_60s_linear_infinite] opacity-20" />
-                  <span className={label}>DT de rituais</span>
+                  <span className="relative">
+                    <span className={label}>DT de rituais</span>
+                    {swaps.dt !== "PRE" && (
+                      <span className="block text-[10px] text-primary/80">
+                        usa {ATTR_NAMES[swaps.dt] ?? swaps.dt}
+                      </span>
+                    )}
+                  </span>
                   <span className="font-display text-xl font-bold text-primary">{ritualDC}</span>
                 </div>
                 <div className="flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
@@ -2339,6 +2471,18 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                           value={it.notes}
                           onChange={(v) => patchItem("inventory", i, { notes: v })}
                         />
+                        <UpgradesEditor
+                          slots={itemSlots(it)}
+                          value={it.upgrades}
+                          onChange={(list, dc, ds) =>
+                            patchItem("inventory", i, {
+                              upgrades: list.length ? list : undefined,
+                              itemCategory:
+                                Math.max(0, Math.min(4, (it.itemCategory ?? 0) + dc)) || undefined,
+                              weight: Math.max(0, (it.weight ?? 0) + ds),
+                            })
+                          }
+                        />
                         <ModsEditor
                           mods={it.mods}
                           onChange={(m) =>
@@ -2350,6 +2494,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   >
                     <div className="space-y-2">
                       {it.element && <ElementChip element={it.element} />}
+                      <UpgradeChips list={it.upgrades} />
                       <Prose text={it.notes} />
                       <ModChips mods={it.mods} dim={it.equipped === false || !automation} />
                     </div>
@@ -2446,7 +2591,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         <CompendiumPicker
           title="Equipamento — regras básicas"
           entries={itemEntries}
-          groups={["Armas", "Munições", "Proteções", "Gerais", "Modificações", "Amaldiçoados"]}
+          groups={["Armas", "Munições", "Proteções", "Gerais", "Amaldiçoados"]}
           owned={ownedItems}
           onPick={pickItem}
           onClose={() => setPicker(null)}
@@ -2470,3 +2615,92 @@ export function AddButton({ onClick, label: text }: { onClick: () => void; label
 
 /** Usado em outros lugares para saber o nível equivalente. */
 export { nexLevel };
+
+/** As 2 perícias que o poder de origem treina — o jogador adiciona (o livro só sugere). */
+function OriginSkillsField({
+  picked,
+  suggested,
+  readOnly,
+  onChange,
+}: {
+  picked: string[];
+  suggested: string[];
+  readOnly: boolean;
+  onChange: (next: string[], added?: string, removed?: string) => void;
+}) {
+  const free = OP_SKILLS_LIST.filter((n) => !picked.some((p) => fold(p) === fold(n)));
+  const sugg = suggested.filter((n) => !picked.some((p) => fold(p) === fold(n)));
+  return (
+    <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
+      <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        Perícias treinadas pela origem
+        <span className={picked.length === 2 ? "text-primary" : "text-amber-400"}>
+          {picked.length}/2
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {picked.map((n) => (
+          <span
+            key={n}
+            className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-xs font-medium text-foreground"
+          >
+            {n}
+            {!readOnly && (
+              <button
+                type="button"
+                aria-label={`Tirar ${n}`}
+                onClick={() =>
+                  onChange(
+                    picked.filter((p) => p !== n),
+                    undefined,
+                    n,
+                  )
+                }
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </span>
+        ))}
+        {!readOnly && picked.length < 2 && (
+          <>
+            {sugg.map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => onChange([...picked, n], n)}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-white/20 px-2.5 py-0.5 text-xs text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                title="Sugerida pelo livro para esta origem"
+              >
+                <Plus className="size-3" /> {n}
+              </button>
+            ))}
+            <select
+              aria-label="Adicionar perícia da origem"
+              className="rounded-full border border-white/10 bg-black/40 px-2 py-0.5 text-xs text-foreground focus:border-primary focus:outline-none"
+              value=""
+              onChange={(e) =>
+                e.target.value && onChange([...picked, e.target.value], e.target.value)
+              }
+            >
+              <option value="" className="bg-card">
+                + Outra perícia…
+              </option>
+              {free.map((n) => (
+                <option key={n} value={n} className="bg-card">
+                  {n}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>
+      {!readOnly && picked.length < 2 && (
+        <p className="mt-1.5 text-[10px] text-muted-foreground">
+          A origem sempre treina 2 perícias. Se uma repetir a da classe, escolha outra.
+        </p>
+      )}
+    </div>
+  );
+}

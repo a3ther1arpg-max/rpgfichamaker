@@ -4,7 +4,15 @@
 import type { Item, Named, Sheet, Skill } from "../sheets";
 import { CLASS_FEATURES, ORIGINS, TRAILS } from "./compendium";
 import { ITEMS } from "./items";
-import { MOD_TARGETS, type Element, type Modifier, type ModTarget } from "./types";
+import { upgradeMods } from "./item-mods";
+import {
+  ATTR_NAMES,
+  MOD_TARGETS,
+  isSwap,
+  type Element,
+  type Modifier,
+  type ModTarget,
+} from "./types";
 
 export const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
@@ -33,7 +41,11 @@ export function modAmount(mod: Modifier, nex: number) {
     : mod.value;
 }
 
+const SWAP_LABEL: Record<string, string> = { pvAttr: "PV", peAttr: "PE", dtAttr: "DT" };
+
 export function modLabel(mod: Modifier) {
+  if (isSwap(mod.target))
+    return `${SWAP_LABEL[mod.target]} usa ${ATTR_NAMES[mod.attr ?? ""] ?? mod.attr ?? "?"}`;
   const t =
     MOD_TARGETS.find((m) => m.key === mod.target)?.label ??
     mod.target.replace(/^skill:/, "").replace(/^attr:/, "");
@@ -80,7 +92,9 @@ export function computeEffective(s: Sheet): Effective {
   };
   if (on) {
     for (const a of s.abilities) if (a.active !== false) add(a.name, "poder", a.mods);
-    for (const it of s.inventory) if (it.equipped !== false) add(it.name, "item", it.mods);
+    for (const it of s.inventory)
+      if (it.equipped !== false)
+        add(it.name, "item", [...(it.mods ?? []), ...upgradeMods(it.upgrades)]);
     // Rituais só contam enquanto estão ativos (ligados ao conjurar ou à mão)
     for (const r of s.rituals) if (r.active === true) add(r.name, "ritual", r.mods);
   }
@@ -187,7 +201,7 @@ function has(list: Named[], name: string) {
 export function syncProgression(s: Sheet): Partial<Sheet> | null {
   if (s.system !== "ordem" || s.automation === false) return null;
   const abilities = [...s.abilities];
-  let skills = s.skills;
+  const skills = s.skills;
   const nex = s.level;
 
   const cls = Object.keys(CLASS_FEATURES).find(
@@ -228,28 +242,6 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
         source: `Origem: ${origin.name}`,
         ...(origin.power.mods ? { mods: origin.power.mods } : {}),
       });
-    }
-    // Perícias treinadas da origem (só sobe de destreinado para treinado)
-    const missing = origin.skills.filter(
-      (name) =>
-        !skills.some(
-          (sk) => fold(sk.name) === fold(name) && fold(sk.grade ?? "") !== "destreinado",
-        ),
-    );
-    if (missing.length) {
-      skills = [
-        ...skills.filter((sk) => !missing.some((m) => fold(m) === fold(sk.name))),
-        ...missing.map((name) => {
-          const old = s.skills.find((sk) => fold(sk.name) === fold(name));
-          const other = old ? (old.bonus ?? 0) : 0;
-          return {
-            name,
-            grade: "Treinado",
-            bonus: 5 + other,
-            ...(old?.attribute ? { attribute: old.attribute } : {}),
-          };
-        }),
-      ];
     }
   }
   if (abilities.length === s.abilities.length && skills === s.skills) return null;

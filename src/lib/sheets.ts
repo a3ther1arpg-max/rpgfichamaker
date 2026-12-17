@@ -5,6 +5,7 @@ export type SystemId = "ordem" | "t20" | "outro";
 export type SheetKind = "character" | "npc" | "creature";
 
 import type { AbilityTag, Element, Modifier } from "./ordem/types";
+import type { AppliedUpgrade } from "./ordem/item-mods";
 import { ORIGINS, TRAILS } from "./ordem/compendium";
 import { OP_CLASS_SKILLS } from "./ordem/rules-text";
 
@@ -23,6 +24,8 @@ export type Named = {
   source?: string;
   /** usos limitados (ex.: 1 por cena) */
   uses?: { current: number; max: number };
+  /** perícias que o poder treina (poder de origem: sempre 2, escolhidas pelo jogador) */
+  skills?: string[];
 };
 /** bonus = total do teste; other = bônus extras (usado na ficha de T20 para recalcular o total). */
 export type Skill = {
@@ -45,6 +48,8 @@ export type Attack = {
   itemCategory?: number;
   /** arma natural/poder: não ocupa inventário */
   natural?: boolean;
+  /** modificações e maldições da arma (quando ela não está no inventário) */
+  upgrades?: AppliedUpgrade[];
 };
 export type RitualVersion = { cost?: number; damage?: string; text?: string; requires?: string };
 export type Ritual = Omit<Named, "element"> & {
@@ -77,6 +82,8 @@ export type Item = {
   itemCategory?: number;
   element?: Element;
   mods?: Modifier[];
+  /** modificações e maldições aplicadas ao item */
+  upgrades?: AppliedUpgrade[];
   /** em uso / equipado (padrão: sim) — itens fora de uso não aplicam automações */
   equipped?: boolean;
 };
@@ -360,13 +367,40 @@ function strList(v: unknown): string[] | undefined {
   return undefined;
 }
 
+/**
+ * Trocas de atributo vindas de poderes/itens/rituais em uso (ex.: "PE usa Vigor").
+ * A última troca da lista vence. Sem automação, nada muda.
+ */
+export function attrSwaps(s: Sheet): { pv: string; pe: string; dt: string } {
+  const out = { pv: "VIG", pe: "PRE", dt: "PRE" };
+  if (s.automation === false) return out;
+  const lists: (Modifier[] | undefined)[] = [
+    ...s.abilities.filter((a) => a.active !== false).map((a) => a.mods),
+    ...s.inventory.filter((it) => it.equipped !== false).map((it) => it.mods),
+    ...s.rituals.filter((r) => r.active === true).map((r) => r.mods),
+  ];
+  for (const list of lists)
+    for (const m of list ?? []) {
+      if (
+        !m?.attr ||
+        !(m.attr in s.attributes || ["AGI", "FOR", "INT", "PRE", "VIG"].includes(m.attr))
+      )
+        continue;
+      if (m.target === "pvAttr") out.pv = m.attr;
+      else if (m.target === "peAttr") out.pe = m.attr;
+      else if (m.target === "dtAttr") out.dt = m.attr;
+    }
+  return out;
+}
+
 /** Valores derivados esperados pelas regras do sistema (null quando não aplicável). */
 export function derivedStats(s: Sheet) {
   if (s.system === "ordem") {
     const c = findClass(OP_CLASSES, s.className);
     const lvl = nexLevel(s.level);
-    const VIG = s.attributes["VIG"] ?? 0;
-    const PRE = s.attributes["PRE"] ?? 0;
+    const sw = attrSwaps(s);
+    const VIG = s.attributes[sw.pv] ?? 0;
+    const PRE = s.attributes[sw.pe] ?? 0;
     return {
       pv: c ? c.pv0 + VIG + (lvl - 1) * (c.pvN + VIG) : null,
       pe: c ? c.pe0 + PRE + (lvl - 1) * (c.peN + PRE) : null,
@@ -497,15 +531,26 @@ export function validateSheet(
           message: `Origem "${s.origin}" não está no livro básico (confira o nome).`,
         });
       if (origin) {
-        for (const f of origin.skills) {
+        // As 2 perícias são escolhidas no poder de origem (podem trocar se repetirem as da classe)
+        const power = s.abilities.find(
+          (a) => a.tag === "Origem" || norm(a.name) === norm(origin.power.name),
+        );
+        const picked = power?.skills ?? [];
+        if (picked.length < 2)
+          issues.push({
+            level: "aviso",
+            message: `Escolha as 2 perícias da origem ${origin.name} (livro: ${origin.skills.join(" e ")}; se repetir alguma, troque por outra).`,
+          });
+        for (const f of picked)
           if (
             !s.skills.some(
-              (sk) =>
-                norm(sk.name).startsWith(norm(f)) && sk.grade && norm(sk.grade) !== "destreinado",
+              (sk) => norm(sk.name) === norm(f) && sk.grade && norm(sk.grade) !== "destreinado",
             )
           )
-            issues.push({ level: "aviso", message: `A origem ${origin.name} dá treino em ${f}.` });
-        }
+            issues.push({
+              level: "aviso",
+              message: `A origem treina ${f}, mas ela não está treinada.`,
+            });
         if (!s.abilities.some((a) => norm(a.name) === norm(origin.power.name)))
           issues.push({
             level: "aviso",
