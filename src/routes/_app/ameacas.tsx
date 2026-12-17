@@ -1,10 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   BadgeCheck,
-  Download,
   ExternalLink,
   FilePlus2,
   FlaskConical,
@@ -251,6 +250,13 @@ function AmeacasPage() {
     }
   }
 
+  /** Clicar no cartão abre a ficha (as do C.R.I.S. viram uma cópia sua antes). */
+  function open(c: Card) {
+    if (busy) return;
+    if (c.id) navigate({ to: "/fichas/$id", params: { id: c.id } });
+    else if (c.slug) void importCris(c.slug);
+  }
+
   async function remove(id: string, name: string) {
     if (!confirm(`Excluir a ameaça "${name}"?`)) return;
     await supabase.from("characters").delete().eq("id", id);
@@ -410,17 +416,27 @@ function AmeacasPage() {
           </p>
         )}
 
-        <div className="space-y-2 pb-10">
+        <div className="grid gap-2.5 pb-10 lg:grid-cols-2">
           {cards.map((c, i) => {
             const st = c.element ? ELEMENT_STYLE[c.element] : null;
             return (
               <div
                 key={c.key}
+                role="button"
+                tabIndex={0}
+                title={c.id ? "Abrir a ficha" : "Abrir a ficha (cria uma cópia sua, editável)"}
+                onClick={() => open(c)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    open(c);
+                  }
+                }}
                 style={{
                   animationDelay: `${Math.min(i, 14) * 30}ms`,
                   ...(st ? { borderColor: st.border } : {}),
                 }}
-                className="group relative flex animate-rise overflow-hidden rounded-xl border border-border bg-card/70 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-18px_var(--crimson-glow)]"
+                className={`group relative flex animate-rise cursor-pointer overflow-hidden rounded-xl border border-border bg-card/70 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-18px_var(--crimson-glow)] focus-visible:outline-2 focus-visible:outline-primary ${busy && busy === c.slug ? "pointer-events-none opacity-70" : ""}`}
               >
                 <div
                   className="pointer-events-none absolute inset-0 opacity-80"
@@ -463,52 +479,33 @@ function AmeacasPage() {
                       {c.author && <span> · por {c.author}</span>}
                     </div>
                   </div>
-                  {c.id ? (
-                    <div className="flex items-center gap-2">
-                      {c.mine && (
-                        <button
-                          type="button"
-                          onClick={() => remove(c.id!, c.name)}
-                          aria-label="Excluir"
-                          className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      )}
-                      <Link
-                        to="/fichas/$id"
-                        params={{ id: c.id }}
-                        className="rounded-md bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"
-                      >
-                        Ficha
-                      </Link>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`https://crisordemparanormal.com/ameaca/${c.slug}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-md p-1.5 text-muted-foreground hover:text-foreground"
-                        aria-label="Ver no C.R.I.S."
-                      >
-                        <ExternalLink className="size-4" />
-                      </a>
-                      <button
-                        type="button"
-                        disabled={!!busy}
-                        onClick={() => void importCris(c.slug!)}
-                        className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110 disabled:opacity-60"
-                      >
-                        {busy === c.slug ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Download className="size-3.5" />
-                        )}{" "}
-                        Ficha
-                      </button>
-                    </div>
+                  {c.mine && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void remove(c.id!, c.name);
+                      }}
+                      aria-label="Excluir"
+                      className="rounded-md p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
                   )}
+                  {c.slug && (
+                    <a
+                      href={`https://crisordemparanormal.com/ameaca/${c.slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="rounded-md p-1.5 text-muted-foreground opacity-60 hover:text-foreground hover:opacity-100"
+                      aria-label="Ver no C.R.I.S."
+                      title="Ver no C.R.I.S."
+                    >
+                      <ExternalLink className="size-4" />
+                    </a>
+                  )}
+                  {busy === c.slug && <Loader2 className="size-5 animate-spin text-primary" />}
                 </div>
               </div>
             );
