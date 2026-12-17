@@ -132,25 +132,132 @@ export function jsObjectToJson(src: string, start: number): { json: string; end:
   return null;
 }
 
-export type CrisCreature = Record<string, unknown> & { name: string };
+export type CrisCreature = Record<string, unknown> & {
+  name: string;
+  /** coleção no C.R.I.S.: "Ordem Paranormal" (oficial) ou um homebrew */
+  collection: string;
+  official: boolean;
+};
+
+/** Listas declaradas no topo de um arquivo do site ("const n=[...],e=[...]"), já como JSON. */
+function topLevelArrays(text: string): Map<string, unknown[]> {
+  const out = new Map<string, unknown[]>();
+  let depth = 0;
+  let inStr: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === inStr) inStr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      inStr = c;
+      continue;
+    }
+    if (c === "{" || c === "[" || c === "(") depth++;
+    else if (c === "}" || c === "]" || c === ")") depth--;
+    else if (depth === 0 && (c === "," || c === ";")) {
+      const m = /^[,;]\s*(?:const\s+)?([A-Za-z_$][\w$]*)\s*=\s*\[(?!\.\.\.)/.exec(
+        text.slice(i, i + 48),
+      );
+      if (!m) continue;
+      const start = text.indexOf("[", i);
+      const r = jsObjectToJson(text, start);
+      if (!r) continue;
+      try {
+        const arr = JSON.parse(r.json) as unknown;
+        if (Array.isArray(arr)) out.set(m[1]!, arr);
+      } catch {
+        /* lista com formato inesperado */
+      }
+      i = r.end - 1;
+    }
+  }
+  return out;
+}
+
+/** Nome do arquivo de dados (assets/<prefixo>-*.js) citado no código principal do C.R.I.S. */
+async function assetFile(prefix: string): Promise<string | null> {
+  const html = await (await fetch(`${BASE}/ameacas`, { headers: UA })).text();
+  const main = /src="(\/assets\/index-[\w-]+\.js)"/.exec(html)?.[1];
+  if (!main) return null;
+  const index = await (await fetch(`${BASE}${main}`, { headers: UA })).text();
+  const file = new RegExp(`assets/${prefix}-[\\w-]+\\.js`).exec(index)?.[0];
+  if (!file) return null;
+  const res = await fetch(`${BASE}/${file}`, { headers: UA });
+  return res.ok ? res.text() : null;
+}
+
+const isCreature = (o: unknown): o is Record<string, unknown> & { name: string } =>
+  !!o &&
+  typeof o === "object" &&
+  typeof (o as { name?: unknown }).name === "string" &&
+  ("pvMax" in (o as object) || "vd" in (o as object));
 
 let parsed: { at: number; list: CrisCreature[] } | null = null;
 
-/** Todas as criaturas do arquivo do C.R.I.S., já como objetos (cache de 6 h). */
+/**
+ * Todas as ameaças do C.R.I.S., separadas por coleção (cache de 6 h):
+ * oficiais de Ordem Paranormal (por elemento + Realidade) e os homebrews
+ * (Toca dos Monstros, Culto da Criação, Marcas Fragmentadas, Comunidade).
+ */
 export async function crisCreatures(): Promise<CrisCreature[]> {
   const text = await creaturesFile();
   if (parsed && cache && parsed.at === cache.at) return parsed.list;
+  const arrays = topLevelArrays(text);
+  // export{l as A,e as B,...}: o nome exportado diz qual lista é qual
+  const exp = /export\{([^}]+)\}/.exec(text)?.[1] ?? "";
+  const alias = new Map(
+    exp
+      .split(",")
+      .map((p) => p.trim().split(/\s+as\s+/) as [string, string])
+      .map(([v, a]) => [a ?? v, v]),
+  );
+  const byExport = (e: string) => arrays.get(alias.get(e) ?? "") ?? [];
   const list: CrisCreature[] = [];
-  for (let i = text.indexOf("{isDefault:"); i !== -1;) {
-    const r = jsObjectToJson(text, i);
-    if (!r) break;
+  const add = (
+    items: unknown[],
+    collection: string,
+    official: boolean,
+    extra: Record<string, unknown> = {},
+  ) => {
+    for (const o of items)
+      if (isCreature(o) && !list.some((x) => x.name === o.name && x.collection === collection))
+        list.push({ ...o, ...extra, collection, official });
+  };
+  // Oficiais por elemento (B=Sangue, D=Morte, K=Conhecimento, E=Energia, F=Medo) e Realidade (R)
+  for (const e of ["K", "E", "D", "B", "F"]) add(byExport(e), "Ordem Paranormal", true);
+  add(byExport("R"), "Ordem Paranormal", true, { realm: "Realidade" });
+  add(byExport("T"), "Toca dos Monstros", false);
+  add(byExport("c"), "Comunidade", false);
+  // Coleções que ficam em outros arquivos
+  for (const [prefix, collection] of [
+    ["cultoDaCriacaoContent", "Culto da Criação"],
+    ["marcasFragmentadas", "Marcas Fragmentadas"],
+  ] as const) {
     try {
-      const o = JSON.parse(r.json) as CrisCreature;
-      if (o && typeof o.name === "string") list.push(o);
+      const t = await assetFile(prefix);
+      if (t)
+        for (const arr of topLevelArrays(t).values())
+          add(arr.filter(isCreature), collection, false);
     } catch {
-      /* bloco com formato inesperado: ignora */
+      /* coleção indisponível agora */
     }
-    i = text.indexOf("{isDefault:", r.end);
+  }
+  // Se o formato mudar e nada for separado, cai no método antigo (tudo junto, como "Ordem Paranormal")
+  if (list.length === 0) {
+    for (let i = text.indexOf("{isDefault:"); i !== -1;) {
+      const r = jsObjectToJson(text, i);
+      if (!r) break;
+      try {
+        const o = JSON.parse(r.json) as unknown;
+        if (isCreature(o)) list.push({ ...o, collection: "Ordem Paranormal", official: true });
+      } catch {
+        /* ignora */
+      }
+      i = text.indexOf("{isDefault:", r.end);
+    }
   }
   parsed = { at: cache?.at ?? Date.now(), list };
   return list;

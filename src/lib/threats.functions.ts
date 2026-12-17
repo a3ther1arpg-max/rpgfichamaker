@@ -14,6 +14,11 @@ export type CatalogThreat = {
   secondary: string[];
   image: string | null;
   author: string | null;
+  /** coleção do C.R.I.S. ("Ordem Paranormal" = oficial) */
+  collection: string;
+  official: boolean;
+  /** "Realidade" para ameaças oficiais sem elemento (pessoas, animais) */
+  realm: string | null;
 };
 
 const cap = (t: unknown) =>
@@ -153,7 +158,7 @@ function toSheet(o: Record<string, unknown>): Sheet {
         ? `Presença perturbadora: DT ${pd.dt}${pd.dano ? `, dano mental ${pd.dano}` : ""}${pd.nex ? `, imune a partir de NEX ${pd.nex}%` : ""}.`
         : "",
       strip(o["description"]),
-      `Fonte: C.R.I.S.${source?.label ? ` (autor: ${source.label})` : ""}`,
+      `Fonte: C.R.I.S. — ${String(o["collection"] ?? "Ordem Paranormal")}${o["official"] === false ? " (homebrew)" : " (oficial)"}${source?.label ? `, autor: ${source.label}` : ""}`,
     ]
       .filter(Boolean)
       .join("\n\n"),
@@ -184,6 +189,9 @@ export const listCrisThreats = createServerFn({ method: "GET" })
           : [],
         image: crisImage(o["sheetPictureURL"] ?? o["fullPictureURL"]) ?? null,
         author: (o["source"] as { label?: string } | undefined)?.label ?? null,
+        collection: o.collection,
+        official: o.official,
+        realm: typeof o["realm"] === "string" ? o["realm"] : null,
       })),
     };
   });

@@ -181,7 +181,7 @@ function CampaignPage() {
   }
 
   return (
-    <div className="min-h-full">
+    <div className="scrollbar-thin-dark min-h-0 flex-1 overflow-y-auto">
       {/* Capa */}
       <div className="relative h-56 overflow-hidden sm:h-72">
         {campaign.cover_url ? (

@@ -149,127 +149,130 @@ function CampanhasPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <header className="mb-8 flex flex-wrap items-end gap-4">
-        <div className="flex-1">
-          <h1 className="flex items-center gap-3 font-display text-3xl font-bold tracking-wide text-foreground">
-            <Crown className="size-7 text-primary" /> Campanhas
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Reúna seus jogadores, vincule as fichas e conduza a sessão pelo Escudo do Mestre.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_0_24px_-6px_oklch(0.56_0.2_22)] transition-all hover:brightness-110"
-        >
-          <Plus className="size-4" /> Nova campanha
-        </button>
-      </header>
-
-      <div className="mb-8 grid gap-3 md:grid-cols-2">
-        <form
-          onSubmit={join}
-          className="glass flex items-center gap-3 rounded-2xl border border-border p-4"
-        >
-          <KeyRound className="size-5 shrink-0 text-primary" />
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Entrar numa campanha
-            </div>
-            <input
-              className="w-full bg-transparent py-1 text-sm uppercase tracking-widest text-foreground placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground/60 focus:outline-none"
-              placeholder="Código ou link do convite"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-            {joinError && <p className="text-xs text-destructive">{joinError}</p>}
-          </div>
-          <button
-            type="submit"
-            disabled={joining}
-            className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-foreground hover:bg-primary/20"
-          >
-            {joining ? <Loader2 className="size-4 animate-spin" /> : "Entrar"}
-          </button>
-        </form>
-        <div className="glass flex items-center gap-3 rounded-2xl border border-border p-4">
-          <Sparkles className="size-5 shrink-0 text-primary" />
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Seu código de jogador
-            </div>
-            <div className="font-display text-xl font-bold tracking-[0.3em] text-foreground">
-              {playerCode ?? "······"}
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              Passe ao mestre para ele te convidar.
+    <div className="scrollbar-thin-dark flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <header className="mb-8 flex flex-wrap items-end gap-4">
+          <div className="flex-1">
+            <h1 className="flex items-center gap-3 font-display text-3xl font-bold tracking-wide text-foreground">
+              <Crown className="size-7 text-primary" /> Campanhas
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Reúna seus jogadores, vincule as fichas e conduza a sessão pelo Escudo do Mestre.
             </p>
           </div>
           <button
             type="button"
-            disabled={!playerCode}
-            onClick={() => {
-              void navigator.clipboard.writeText(playerCode ?? "");
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            className="rounded-lg border border-white/10 p-2 text-muted-foreground hover:text-foreground"
-            aria-label="Copiar código"
+            onClick={() => setCreating(true)}
+            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_0_24px_-6px_oklch(0.56_0.2_22)] transition-all hover:brightness-110"
           >
-            {copied ? <Check className="size-4 text-primary" /> : <Copy className="size-4" />}
+            <Plus className="size-4" /> Nova campanha
           </button>
+        </header>
+
+        <div className="mb-8 grid gap-3 md:grid-cols-2">
+          <form
+            onSubmit={join}
+            className="glass flex items-center gap-3 rounded-2xl border border-border p-4"
+          >
+            <KeyRound className="size-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Entrar numa campanha
+              </div>
+              <input
+                className="w-full bg-transparent py-1 text-sm uppercase tracking-widest text-foreground placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground/60 focus:outline-none"
+                placeholder="Código ou link do convite"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+              {joinError && <p className="text-xs text-destructive">{joinError}</p>}
+            </div>
+            <button
+              type="submit"
+              disabled={joining}
+              className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-semibold text-foreground hover:bg-primary/20"
+            >
+              {joining ? <Loader2 className="size-4 animate-spin" /> : "Entrar"}
+            </button>
+          </form>
+          <div className="glass flex items-center gap-3 rounded-2xl border border-border p-4">
+            <Sparkles className="size-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Seu código de jogador
+              </div>
+              <div className="font-display text-xl font-bold tracking-[0.3em] text-foreground">
+                {playerCode ?? "······"}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Passe ao mestre para ele te convidar.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!playerCode}
+              onClick={() => {
+                void navigator.clipboard.writeText(playerCode ?? "");
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+              className="rounded-lg border border-white/10 p-2 text-muted-foreground hover:text-foreground"
+              aria-label="Copiar código"
+            >
+              {copied ? <Check className="size-4 text-primary" /> : <Copy className="size-4" />}
+            </button>
+          </div>
         </div>
+
+        {isLoading && (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="aspect-[4/3] animate-pulse rounded-2xl border border-border bg-card/40"
+              />
+            ))}
+          </div>
+        )}
+
+        {!isLoading && campaigns.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-white/15 px-6 py-16 text-center">
+            <Crown className="mx-auto size-10 text-primary/70" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              Nenhuma campanha ainda. Crie a sua ou entre com o código do mestre.
+            </p>
+          </div>
+        )}
+
+        {mine.length > 0 && (
+          <section className="mb-10">
+            <h2 className="mb-4 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-foreground">
+              Mestrando{" "}
+              <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{mine.map(card)}</div>
+          </section>
+        )}
+        {playing.length > 0 && (
+          <section>
+            <h2 className="mb-4 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-foreground">
+              Jogando{" "}
+              <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{playing.map(card)}</div>
+          </section>
+        )}
+
+        {creating && (
+          <CampaignForm
+            onClose={() => setCreating(false)}
+            onSaved={(id) => {
+              qc.invalidateQueries({ queryKey: ["campaigns"] });
+              navigate({ to: "/campanhas/$id", params: { id } });
+            }}
+          />
+        )}
       </div>
-
-      {isLoading && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="aspect-[4/3] animate-pulse rounded-2xl border border-border bg-card/40"
-            />
-          ))}
-        </div>
-      )}
-
-      {!isLoading && campaigns.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-white/15 px-6 py-16 text-center">
-          <Crown className="mx-auto size-10 text-primary/70" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            Nenhuma campanha ainda. Crie a sua ou entre com o código do mestre.
-          </p>
-        </div>
-      )}
-
-      {mine.length > 0 && (
-        <section className="mb-10">
-          <h2 className="mb-4 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-foreground">
-            Mestrando{" "}
-            <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
-          </h2>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{mine.map(card)}</div>
-        </section>
-      )}
-      {playing.length > 0 && (
-        <section>
-          <h2 className="mb-4 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-foreground">
-            Jogando <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
-          </h2>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{playing.map(card)}</div>
-        </section>
-      )}
-
-      {creating && (
-        <CampaignForm
-          onClose={() => setCreating(false)}
-          onSaved={(id) => {
-            qc.invalidateQueries({ queryKey: ["campaigns"] });
-            navigate({ to: "/campanhas/$id", params: { id } });
-          }}
-        />
-      )}
     </div>
   );
 }
