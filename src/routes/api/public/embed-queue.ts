@@ -7,8 +7,8 @@ import { createFileRoute } from "@tanstack/react-router";
  */
 const BATCH = 50;
 /** Lotes enviados ao mesmo tempo à IA de embeddings (cada "pista" pega o próximo lote livre). */
-const LANES = Math.max(1, Math.min(8, Number(process.env["EMBED_LANES"]) || 4));
-const TIME_BUDGET_MS = 40_000;
+const LANES = Math.max(1, Math.min(8, Number(process.env["EMBED_LANES"]) || 3));
+const TIME_BUDGET_MS = 25_000;
 
 async function authorize(request: Request): Promise<boolean> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

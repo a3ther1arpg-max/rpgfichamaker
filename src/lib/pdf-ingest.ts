@@ -96,33 +96,75 @@ const IMAGE_OCR_CONCURRENCY = 4;
 
 /** Mantém a fila de embeddings do servidor andando enquanto a aba está aberta. */
 let pumping = false;
+
+/** Situação da fila de indexação, para a Biblioteca mostrar o que está acontecendo. */
+export type QueueStatus = { state: "idle" | "running" | "waiting" | "error"; message?: string | undefined; processed: number; at: number };
+type QueueReply = { processed: number; remaining: number; rateLimited: boolean; failure: string | null };
+let queueStatus: QueueStatus = { state: "idle", processed: 0, at: 0 };
+const queueListeners = new Set<() => void>();
+function setQueue(patch: Partial<QueueStatus>) {
+  queueStatus = { ...queueStatus, ...patch, at: Date.now() };
+  queueListeners.forEach((l) => l());
+}
+export function useQueueStatus() {
+  return useSyncExternalStore(
+    (l) => {
+      queueListeners.add(l);
+      return () => queueListeners.delete(l);
+    },
+    () => queueStatus,
+    () => queueStatus,
+  );
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export async function pumpEmbeddingQueue() {
   if (pumping) return;
   pumping = true;
+  let failures = 0;
+  setQueue({ state: "running", message: "Indexando trechos..." });
   try {
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < 2000; i++) {
       const { data } = await supabase.auth.getSession();
       if (!data.session) break;
-      const res = await fetch("/api/public/embed-queue", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${data.session.access_token}` },
-      });
-      if (!res.ok) break;
-      const json = (await res.json()) as {
-        remaining: number;
-        rateLimited: boolean;
-        failure: string | null;
-      };
-      if (json.failure) break;
-      if (json.rateLimited) await new Promise((r) => setTimeout(r, 15_000));
-      else if (json.remaining === 0) {
+      let json: QueueReply;
+      try {
+        const res = await fetch("/api/public/embed-queue", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
+        });
+        if (!res.ok) throw new Error(`servidor respondeu ${res.status}`);
+        json = (await res.json()) as QueueReply;
+      } catch (err) {
+        // Queda de rede ou tempo esgotado na Vercel: tenta de novo em vez de parar para sempre.
+        failures++;
+        setQueue({ state: "waiting", message: `Falha ao falar com o servidor (${(err as Error).message}). Tentando de novo...` });
+        if (failures >= 8) {
+          setQueue({ state: "error", message: `A indexação parou: ${(err as Error).message}. Ela recomeça sozinha em instantes.` });
+          break;
+        }
+        await sleep(Math.min(30_000, 3000 * failures));
+        continue;
+      }
+      failures = 0;
+      setQueue({ state: "running", processed: queueStatus.processed + (json.processed ?? 0), message: `Faltam ${json.remaining} trecho(s) para indexar.` });
+      if (json.failure) {
+        setQueue({ state: "error", message: `Indexação por significado indisponível: ${json.failure}` });
+        break;
+      }
+      if (json.rateLimited) {
+        setQueue({ state: "waiting", message: "A IA de indexação atingiu o limite por minuto. Continuando em alguns segundos..." });
+        await sleep(15_000);
+      } else if (json.remaining === 0) {
         // O livro ainda pode estar sendo lido: espera um pouco por trechos novos antes de parar.
         if (jobs.size === 0) break;
-        await new Promise((r) => setTimeout(r, 3000));
+        await sleep(3000);
       }
     }
   } finally {
     pumping = false;
+    if (queueStatus.state !== "error") setQueue({ state: "idle", message: undefined });
   }
 }
 

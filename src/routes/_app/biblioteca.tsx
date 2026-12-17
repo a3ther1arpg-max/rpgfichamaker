@@ -6,7 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
 import { createDocumentUpload, deleteDocumentFile, getDocumentUrl } from "@/lib/public-docs.functions";
 import { supabase } from "@/integrations/supabase/client";
-import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs } from "@/lib/pdf-ingest";
+import { ingestPdf, isIngesting, pumpEmbeddingQueue, useIngestJobs, useQueueStatus } from "@/lib/pdf-ingest";
 import { fetchDocument, showDocument } from "@/lib/document-files";
 
 export const Route = createFileRoute("/_app/biblioteca")({
@@ -58,6 +58,7 @@ function formatSize(bytes: number) {
 function BibliotecaPage() {
   const queryClient = useQueryClient();
   const jobs = useIngestJobs();
+  const queue = useQueueStatus();
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -118,7 +119,11 @@ function BibliotecaPage() {
   // Continua a indexação em segundo plano de documentos já lidos
   const hasIndexing = mine.some((d) => d.status === "processing" && d.extracted);
   useEffect(() => {
-    if (hasIndexing) void pumpEmbeddingQueue();
+    if (!hasIndexing) return;
+    void pumpEmbeddingQueue();
+    // Se a fila parar (rede, tempo esgotado), recomeça sozinha enquanto houver livro indexando.
+    const timer = setInterval(() => void pumpEmbeddingQueue(), 30_000);
+    return () => clearInterval(timer);
   }, [hasIndexing]);
 
   function pick(list: FileList | null | undefined) {
@@ -190,17 +195,23 @@ function BibliotecaPage() {
           .update({ storage_path: `${path}#parts=${count}` })
           .eq("id", doc.id);
         if (pathError) throw pathError;
+        // Partes enviadas 3 por vez (bem mais rápido que uma a uma).
         const upload = (async () => {
-          for (let i = 0; i < count; i++) {
-            const part = file.slice(i * PART_SIZE, (i + 1) * PART_SIZE);
-            const { error } = await supabase.storage
-              .from("documents")
-              .upload(`${path}.part${i}`, part, { contentType: "application/octet-stream" });
-            if (error) {
-              await markFailed(`parte ${i + 1} de ${count}: ${error.message}`);
-              throw error;
+          let next = 0;
+          const worker = async () => {
+            while (next < count) {
+              const i = next++;
+              const part = file.slice(i * PART_SIZE, (i + 1) * PART_SIZE);
+              const { error } = await supabase.storage
+                .from("documents")
+                .upload(`${path}.part${i}`, part, { contentType: "application/octet-stream", upsert: true });
+              if (error) {
+                await markFailed(`parte ${i + 1} de ${count}: ${error.message}`);
+                throw error;
+              }
             }
-          }
+          };
+          await Promise.all(Array.from({ length: Math.min(3, count) }, worker));
         })();
         void ingestPdf(doc.id, file);
         await upload;
@@ -290,7 +301,7 @@ function BibliotecaPage() {
                 <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {job?.phase ?? (stalled ? "Leitura interrompida — clique em Retomar." : doc.extracted ? "Indexando em segundo plano — pode fechar a aba." : "Lendo em outra aba...")}
+                {job?.phase ?? (stalled ? "Leitura interrompida — clique em Retomar." : doc.extracted ? (queue.message ?? "Indexando — mantenha a Biblioteca aberta para ir mais rápido.") : "Lendo em outra aba...")}
               </p>
             </div>
           )}
@@ -419,7 +430,7 @@ function BibliotecaPage() {
           )}
           {uploadError && <p className="mt-2 text-sm text-destructive">{uploadError}</p>}
           <p className="mt-3 text-[11px] text-muted-foreground">
-            A leitura do PDF acontece nesta aba. Depois que a barra passa de 40%, a indexação continua no servidor — pode fechar a aba.
+            A leitura do PDF acontece nesta aba. Depois dos 40%, a indexação segue no servidor; com a Biblioteca aberta ela anda bem mais rápido.
           </p>
         </div>
 
