@@ -62,6 +62,53 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
   await Promise.all(workers);
 }
 
+/** Envia imagens para OCR em lotes que cabem no limite de envio da Vercel. */
+async function sendImages(
+  documentId: string,
+  images: { page: number; base64: string }[],
+): Promise<{ pages: PdfPage[] }> {
+  const pages: PdfPage[] = [];
+  let batch: typeof images = [];
+  let size = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    const res = await ocrImageBatch({ data: { documentId, images: batch } });
+    pages.push(...res.pages);
+    batch = [];
+    size = 0;
+  };
+  for (const img of images) {
+    if (size + img.base64.length > MAX_UPLOAD_BASE64) await flush();
+    batch.push(img);
+    size += img.base64.length;
+  }
+  await flush();
+  return { pages };
+}
+
+/** Texto legível de um erro (o servidor às vezes devolve um objeto, não um Error). */
+function errorText(e: unknown): string {
+  if (e instanceof Error && e.message && e.message !== "[object Object]") return e.message;
+  if (e && typeof e === "object") {
+    const o = e as Record<string, unknown>;
+    for (const k of ["message", "error", "detail", "statusText"]) {
+      const v = o[k];
+      if (typeof v === "string" && v && v !== "[object Object]") return v;
+      if (v && typeof v === "object") {
+        const inner = errorText(v);
+        if (inner) return inner;
+      }
+    }
+    if (e instanceof Error && e.cause) return errorText(e.cause);
+    try {
+      return JSON.stringify(e);
+    } catch {
+      /* segue */
+    }
+  }
+  return String(e);
+}
+
 async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   let last: unknown;
   for (let a = 0; a < attempts; a++) {
@@ -69,7 +116,7 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
       return await fn();
     } catch (err) {
       last = err;
-      const msg = err instanceof Error ? err.message : "";
+      const msg = errorText(err);
       // Só re-tenta falhas transitórias (limite de taxa / instabilidade)
       if (!/429|5\d\d|fetch|network|timeout/i.test(msg)) break;
       await new Promise((r) => setTimeout(r, 1500 * 2 ** a + Math.random() * 500));
@@ -91,6 +138,8 @@ const CHUNK_BATCH = 150;
 const EMBED_CONCURRENCY = 6;
 const PAGE_WINDOW = 8;
 const OCR_GROUP = 3;
+/** Limite de envio da Vercel (4,5 MB) com folga, em caracteres base64. */
+const MAX_UPLOAD_BASE64 = 4_000_000;
 const OCR_CONCURRENCY = 4;
 const IMAGE_OCR_CONCURRENCY = 4;
 
@@ -376,7 +425,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           void pumpEmbeddingQueue();
         } catch (e) {
           ocrFailed += group.length;
-          ocrError ??= e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200);
+          ocrError ??= errorText(e).slice(0, 200);
         }
         ocrDone += group.length;
         reportProgress(
@@ -401,6 +450,11 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           const pdfBase64 = await toBase64(await doc.save());
           await handle(group, async () => {
             try {
+              // A Vercel recusa envios acima de ~4,5 MB: páginas digitalizadas pesadas vão como imagens
+              if (pdfBase64.length > MAX_UPLOAD_BASE64)
+                throw new Error(
+                  `Páginas grandes demais para enviar como PDF (${(pdfBase64.length / 1.37 / 1e6).toFixed(1)} MB).`,
+                );
               return await ocrBatch({ data: { documentId, pages: group, pdfBase64 } });
             } catch (e) {
               // Leitura do PDF falhou (Gemini): tenta as mesmas páginas como imagens na NVIDIA
@@ -412,7 +466,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
               const images: { page: number; base64: string }[] = [];
               for (const n of group)
                 images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
-              return ocrImageBatch({ data: { documentId, images } });
+              return sendImages(documentId, images);
             }
           });
         });
@@ -431,7 +485,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           const images: { page: number; base64: string }[] = [];
           for (const n of group)
             images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
-          await handle(group, () => ocrImageBatch({ data: { documentId, images } }));
+          await handle(group, () => sendImages(documentId, images));
         });
         await pdfImg.cleanup();
         void pdfImg.loadingTask.destroy();
@@ -466,7 +520,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
       .eq("id", documentId);
     void pumpEmbeddingQueue();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erro desconhecido ao processar o PDF.";
+    const message = errorText(err) || "Erro desconhecido ao processar o PDF.";
     await supabase
       .from("documents")
       .update({ status: "error", error: message })

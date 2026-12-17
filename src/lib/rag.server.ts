@@ -37,7 +37,13 @@ export async function ocrSmallPdf(bytes: Uint8Array, pageNumbers: number[]): Pro
       },
     ],
   });
-  const text = await result.text;
+  let text: string;
+  try {
+    text = await result.text;
+  } catch (e) {
+    const { describeAiError } = await import("./gateway.server");
+    throw new Error(`Leitura do PDF: ${describeAiError(e)}`);
+  }
   const out: PdfPage[] = [];
   const parts = text.split(/===\s*P[ÁA]GINA\s*(\d+)\s*===/i);
   if (parts.length > 1) {
@@ -92,7 +98,8 @@ export async function ocrImages(images: { page: number; base64: string }[]): Pro
           console.warn(`OCR com ${id} falhou:`, (e as Error).message);
         }
       }
-      throw lastError instanceof Error ? lastError : new Error(String(lastError));
+      const { describeAiError } = await import("./gateway.server");
+      throw new Error(`Leitura da imagem: ${describeAiError(lastError)}`);
     }),
   );
   const out = results.filter((p): p is PdfPage => p !== null);

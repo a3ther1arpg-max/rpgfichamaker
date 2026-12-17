@@ -218,7 +218,18 @@ export function describeAiError(error: unknown): string {
       detail = e.responseBody;
     }
   }
-  const text = detail || e.message || String(error);
+  let text = detail || (typeof e.message === "string" && e.message !== "[object Object]" ? e.message : "");
+  if (!text) {
+    // Erro que chega como objeto (ex.: pedaço de erro do stream do provedor)
+    const o = error as Record<string, unknown>;
+    const inner = (o["error"] ?? o["message"] ?? e.cause) as unknown;
+    if (inner && inner !== error && typeof inner === "object") return describeAiError(inner);
+    try {
+      text = typeof error === "object" ? JSON.stringify(error) : String(error);
+    } catch {
+      text = String(error);
+    }
+  }
   const status = e.statusCode ? `HTTP ${e.statusCode}: ` : "";
   return `${status}${text}`.replace(/\s+/g, " ").slice(0, 300);
 }
