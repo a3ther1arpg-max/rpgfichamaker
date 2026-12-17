@@ -306,7 +306,13 @@ function CampaignPage() {
                                 {c?.name ?? "Sem ficha vinculada"}
                               </div>
                               <div className="text-xs text-muted-foreground">
-                                {m.display_name ?? "Jogador"}
+                                <Link
+                                  to="/perfil/$id"
+                                  params={{ id: m.user_id }}
+                                  className="hover:text-primary hover:underline"
+                                >
+                                  {m.display_name ?? "Jogador"}
+                                </Link>
                                 {s &&
                                   ` · ${s.className ?? ""} ${s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}`}
                               </div>
@@ -463,7 +469,13 @@ function CampaignPage() {
                       ) : (
                         <Users className="size-3.5 text-muted-foreground" />
                       )}
-                      <span className="text-foreground">{m.display_name ?? "Jogador"}</span>
+                      <Link
+                        to="/perfil/$id"
+                        params={{ id: m.user_id }}
+                        className="text-foreground hover:text-primary hover:underline"
+                      >
+                        {m.display_name ?? "Jogador"}
+                      </Link>
                       {m.user_id === me && (
                         <span className="text-[10px] text-muted-foreground">(você)</span>
                       )}

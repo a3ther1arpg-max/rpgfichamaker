@@ -421,18 +421,33 @@ export type Database = {
           display_name: string | null
           id: string
           player_code: string | null
+          bio: string | null
+          avatar_url: string | null
+          banner_url: string | null
+          theme: string | null
+          updated_at: string
         }
         Insert: {
           created_at?: string
           display_name?: string | null
           id: string
           player_code?: string | null
+          bio?: string | null
+          avatar_url?: string | null
+          banner_url?: string | null
+          theme?: string | null
+          updated_at?: string
         }
         Update: {
           created_at?: string
           display_name?: string | null
           id?: string
           player_code?: string | null
+          bio?: string | null
+          avatar_url?: string | null
+          banner_url?: string | null
+          theme?: string | null
+          updated_at?: string
         }
         Relationships: []
       }

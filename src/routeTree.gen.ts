@@ -28,6 +28,8 @@ import { Route as AppCombatesIndexRouteImport } from './routes/_app/combates.ind
 import { Route as AppCombatesIdRouteImport } from './routes/_app/combates.$id'
 import { Route as AppFichasIndexRouteImport } from './routes/_app/fichas.index'
 import { Route as AppFichasIdRouteImport } from './routes/_app/fichas.$id'
+import { Route as AppPerfilIndexRouteImport } from './routes/_app/perfil.index'
+import { Route as AppPerfilIdRouteImport } from './routes/_app/perfil.$id'
 import { Route as ApiPublicEmbedQueueRouteImport } from './routes/api/public/embed-queue'
 import { Route as AppCampanhasEntrarCodeRouteImport } from './routes/_app/campanhas.entrar.$code'
 import { Route as AppCombatesEntrarCodeRouteImport } from './routes/_app/combates.entrar.$code'
@@ -127,6 +129,16 @@ const AppFichasIdRoute = AppFichasIdRouteImport.update({
   path: '/fichas/$id',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPerfilIndexRoute = AppPerfilIndexRouteImport.update({
+  id: '/perfil/',
+  path: '/perfil/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilIdRoute = AppPerfilIdRouteImport.update({
+  id: '/perfil/$id',
+  path: '/perfil/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiPublicEmbedQueueRoute = ApiPublicEmbedQueueRouteImport.update({
   id: '/api/public/embed-queue',
   path: '/api/public/embed-queue',
@@ -158,11 +170,13 @@ export interface FileRoutesByFullPath {
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
+  '/perfil/$id': typeof AppPerfilIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/campanhas/': typeof AppCampanhasIndexRoute
   '/chat/': typeof AppChatIndexRoute
   '/combates/': typeof AppCombatesIndexRoute
   '/fichas/': typeof AppFichasIndexRoute
+  '/perfil/': typeof AppPerfilIndexRoute
   '/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
@@ -181,11 +195,13 @@ export interface FileRoutesByTo {
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
+  '/perfil/$id': typeof AppPerfilIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/campanhas': typeof AppCampanhasIndexRoute
   '/chat': typeof AppChatIndexRoute
   '/combates': typeof AppCombatesIndexRoute
   '/fichas': typeof AppFichasIndexRoute
+  '/perfil': typeof AppPerfilIndexRoute
   '/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
@@ -206,11 +222,13 @@ export interface FileRoutesById {
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
   '/_app/combates/$id': typeof AppCombatesIdRoute
   '/_app/fichas/$id': typeof AppFichasIdRoute
+  '/_app/perfil/$id': typeof AppPerfilIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
   '/_app/campanhas/': typeof AppCampanhasIndexRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/combates/': typeof AppCombatesIndexRoute
   '/_app/fichas/': typeof AppFichasIndexRoute
+  '/_app/perfil/': typeof AppPerfilIndexRoute
   '/_app/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/_app/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
@@ -231,11 +249,13 @@ export interface FileRouteTypes {
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
+    | '/perfil/$id'
     | '/api/public/embed-queue'
     | '/campanhas/'
     | '/chat/'
     | '/combates/'
     | '/fichas/'
+    | '/perfil/'
     | '/campanhas/entrar/$code'
     | '/combates/entrar/$code'
   fileRoutesByTo: FileRoutesByTo
@@ -254,11 +274,13 @@ export interface FileRouteTypes {
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
+    | '/perfil/$id'
     | '/api/public/embed-queue'
     | '/campanhas'
     | '/chat'
     | '/combates'
     | '/fichas'
+    | '/perfil'
     | '/campanhas/entrar/$code'
     | '/combates/entrar/$code'
   id:
@@ -278,11 +300,13 @@ export interface FileRouteTypes {
     | '/_app/chat/$threadId'
     | '/_app/combates/$id'
     | '/_app/fichas/$id'
+    | '/_app/perfil/$id'
     | '/api/public/embed-queue'
     | '/_app/campanhas/'
     | '/_app/chat/'
     | '/_app/combates/'
     | '/_app/fichas/'
+    | '/_app/perfil/'
     | '/_app/campanhas/entrar/$code'
     | '/_app/combates/entrar/$code'
   fileRoutesById: FileRoutesById
@@ -435,6 +459,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFichasIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/perfil/': {
+      id: '/_app/perfil/'
+      path: '/perfil'
+      fullPath: '/perfil/'
+      preLoaderRoute: typeof AppPerfilIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/$id': {
+      id: '/_app/perfil/$id'
+      path: '/perfil/$id'
+      fullPath: '/perfil/$id'
+      preLoaderRoute: typeof AppPerfilIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/public/embed-queue': {
       id: '/api/public/embed-queue'
       path: '/api/public/embed-queue'
@@ -466,10 +504,12 @@ interface AppRouteChildren {
   AppChatThreadIdRoute: typeof AppChatThreadIdRoute
   AppCombatesIdRoute: typeof AppCombatesIdRoute
   AppFichasIdRoute: typeof AppFichasIdRoute
+  AppPerfilIdRoute: typeof AppPerfilIdRoute
   AppCampanhasIndexRoute: typeof AppCampanhasIndexRoute
   AppChatIndexRoute: typeof AppChatIndexRoute
   AppCombatesIndexRoute: typeof AppCombatesIndexRoute
   AppFichasIndexRoute: typeof AppFichasIndexRoute
+  AppPerfilIndexRoute: typeof AppPerfilIndexRoute
   AppCampanhasEntrarCodeRoute: typeof AppCampanhasEntrarCodeRoute
   AppCombatesEntrarCodeRoute: typeof AppCombatesEntrarCodeRoute
 }
@@ -481,10 +521,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppChatThreadIdRoute: AppChatThreadIdRoute,
   AppCombatesIdRoute: AppCombatesIdRoute,
   AppFichasIdRoute: AppFichasIdRoute,
+  AppPerfilIdRoute: AppPerfilIdRoute,
   AppCampanhasIndexRoute: AppCampanhasIndexRoute,
   AppChatIndexRoute: AppChatIndexRoute,
   AppCombatesIndexRoute: AppCombatesIndexRoute,
   AppFichasIndexRoute: AppFichasIndexRoute,
+  AppPerfilIndexRoute: AppPerfilIndexRoute,
   AppCampanhasEntrarCodeRoute: AppCampanhasEntrarCodeRoute,
   AppCombatesEntrarCodeRoute: AppCombatesEntrarCodeRoute,
 }

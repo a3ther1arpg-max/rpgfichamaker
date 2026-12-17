@@ -116,43 +116,7 @@ export function ThemePicker({
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-5">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  <button
-                    type="button"
-                    onClick={() => onChange({ theme: undefined })}
-                    className={`h-24 rounded-xl border p-3 text-left transition-all hover:-translate-y-0.5 ${!theme ? "border-[oklch(0.56_0.2_22)] shadow-[0_0_18px_oklch(0.56_0.2_22/0.4)]" : "border-white/10"} bg-[linear-gradient(135deg,oklch(0.25_0.08_22/0.5),oklch(0.12_0_0)_70%)]`}
-                  >
-                    <div className="text-sm font-bold text-foreground">Padrão</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Preto com detalhes vermelhos
-                    </div>
-                  </button>
-                  {ELEMENTS.map((el: Element) => {
-                    const t = SHEET_THEMES[el];
-                    const on = theme === el;
-                    return (
-                      <button
-                        key={el}
-                        type="button"
-                        onClick={() => onChange({ theme: el })}
-                        style={{
-                          backgroundImage: t.card,
-                          borderColor: on ? t.accent : undefined,
-                          boxShadow: on ? `0 0 20px ${t.glow}` : undefined,
-                        }}
-                        className="h-24 rounded-xl border border-white/10 p-3 text-left transition-all hover:-translate-y-0.5"
-                      >
-                        <div
-                          className="flex items-center gap-1.5 text-sm font-bold"
-                          style={{ color: t.accent }}
-                        >
-                          <ElementIcon element={el} className="size-4" /> {t.label}
-                        </div>
-                        <div className="text-[11px] text-foreground/70">{t.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
+                <ThemeGrid theme={theme} onChange={(t) => onChange({ theme: t })} />
 
                 <h3 className="mb-3 mt-6 font-display text-lg font-bold text-foreground">
                   Skin dos dados
@@ -192,5 +156,52 @@ export function ThemePicker({
           document.body,
         )}
     </>
+  );
+}
+
+/** Cartões de tema (Padrão + elementos), usados na ficha e no perfil. */
+export function ThemeGrid({
+  theme,
+  onChange,
+}: {
+  theme?: string | null | undefined;
+  onChange: (t: string | undefined) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <button
+        type="button"
+        onClick={() => onChange(undefined)}
+        className={`h-24 rounded-xl border p-3 text-left transition-all hover:-translate-y-0.5 ${!theme ? "border-[oklch(0.56_0.2_22)] shadow-[0_0_18px_oklch(0.56_0.2_22/0.4)]" : "border-white/10"} bg-[linear-gradient(135deg,oklch(0.25_0.08_22/0.5),oklch(0.12_0_0)_70%)]`}
+      >
+        <div className="text-sm font-bold text-foreground">Padrão</div>
+        <div className="text-[11px] text-muted-foreground">Preto com detalhes vermelhos</div>
+      </button>
+      {ELEMENTS.map((el: Element) => {
+        const t = SHEET_THEMES[el];
+        const on = theme === el;
+        return (
+          <button
+            key={el}
+            type="button"
+            onClick={() => onChange(el)}
+            style={{
+              backgroundImage: t.card,
+              borderColor: on ? t.accent : undefined,
+              boxShadow: on ? `0 0 20px ${t.glow}` : undefined,
+            }}
+            className="h-24 rounded-xl border border-white/10 p-3 text-left transition-all hover:-translate-y-0.5"
+          >
+            <div
+              className="flex items-center gap-1.5 text-sm font-bold"
+              style={{ color: t.accent }}
+            >
+              <ElementIcon element={el} className="size-4" /> {t.label}
+            </div>
+            <div className="text-[11px] text-foreground/70">{t.hint}</div>
+          </button>
+        );
+      })}
+    </div>
   );
 }
