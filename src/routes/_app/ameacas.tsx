@@ -93,6 +93,18 @@ const COLLECTIONS: { key: string; label: string; official: boolean; bg: string }
   },
 ];
 
+/** Ordem do C.R.I.S.: Sangue, Morte, Conhecimento, Energia, Medo, Realidade (e sem elemento); dentro de cada um, do VD mais alto ao mais baixo. */
+const ELEMENT_ORDER = ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"];
+function elementRank(c: Card) {
+  if (c.element) return ELEMENT_ORDER.indexOf(c.element);
+  return c.realm === "Realidade" ? ELEMENT_ORDER.length : ELEMENT_ORDER.length + 1;
+}
+function byElementThenVd(a: Card, b: Card) {
+  return (
+    elementRank(a) - elementRank(b) || (b.vd ?? -1) - (a.vd ?? -1) || a.name.localeCompare(b.name)
+  );
+}
+
 function AmeacasPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -188,7 +200,7 @@ function AmeacasPage() {
           (element === "Realidade" ? c.realm === "Realidade" : c.element === element),
       )
       .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
-      .sort((a, b) => (tab === "cris" ? a.name.localeCompare(b.name) : 0));
+      .sort((a, b) => (tab === "cris" ? byElementThenVd(a, b) : 0));
   }, [tab, own, pub, cris, collection, element, q]);
 
   const count = (key: string) => (cris?.threats ?? []).filter((t) => t.collection === key).length;
