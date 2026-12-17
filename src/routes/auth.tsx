@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { siteUrl } from "@/lib/site-url";
 import { useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, Download, Eye, EyeOff, MessageSquare, Swords } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,12 +12,20 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Entrar — FichaMaker" },
-      { name: "description", content: "Acesse o FichaMaker, sua plataforma de IA para RPG de mesa." },
+      {
+        name: "description",
+        content: "Acesse o FichaMaker, sua plataforma de IA para RPG de mesa.",
+      },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>): { next?: string | undefined; mode?: "login" | "signup" | "reset" | undefined } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { next?: string | undefined; mode?: "login" | "signup" | "reset" | undefined } => ({
     next: s["next"] === undefined ? undefined : oauthReturnPath(s["next"]),
-    mode: s["mode"] === "signup" || s["mode"] === "reset" || s["mode"] === "login" ? s["mode"] : undefined,
+    mode:
+      s["mode"] === "signup" || s["mode"] === "reset" || s["mode"] === "login"
+        ? s["mode"]
+        : undefined,
   }),
   component: AuthPage,
 });
@@ -87,7 +96,7 @@ function AuthPage() {
   }
 
   function confirmRedirect() {
-    return new URL(next === "/" ? "/auth" : `/auth?next=${encodeURIComponent(next)}`, window.location.origin).href;
+    return siteUrl(next === "/" ? "/auth" : `/auth?next=${encodeURIComponent(next)}`);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -101,15 +110,23 @@ function AuthPage() {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       } else if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: confirmRedirect() } });
-        if (error) throw error;
-        setMessage("Conta criada! Abra o link que enviamos para o seu e-mail para confirmar o cadastro.");
-      } else if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: new URL("/auth?mode=reset", window.location.origin).href,
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: confirmRedirect() },
         });
         if (error) throw error;
-        setMessage("Se existir uma conta com este e-mail, enviamos um link para criar uma senha nova.");
+        setMessage(
+          "Conta criada! Abra o link que enviamos para o seu e-mail para confirmar o cadastro.",
+        );
+      } else if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: siteUrl("/auth?mode=reset"),
+        });
+        if (error) throw error;
+        setMessage(
+          "Se existir uma conta com este e-mail, enviamos um link para criar uma senha nova.",
+        );
       } else {
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
@@ -128,7 +145,11 @@ function AuthPage() {
   async function resendConfirmation() {
     setLoading(true);
     setError(null);
-    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: confirmRedirect() } });
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email,
+      options: { emailRedirectTo: confirmRedirect() },
+    });
     setLoading(false);
     if (error) setError(authErrorMessage(error));
     else {
@@ -143,7 +164,12 @@ function AuthPage() {
     forgot: ["Esqueceu a senha?", "Mandamos um link para você criar uma nova."],
     reset: ["Crie uma senha nova", "Escolha a senha que vai usar daqui pra frente."],
   };
-  const submitLabel: Record<Mode, string> = { login: "Entrar", signup: "Criar conta", forgot: "Enviar link", reset: "Salvar senha" };
+  const submitLabel: Record<Mode, string> = {
+    login: "Entrar",
+    signup: "Criar conta",
+    forgot: "Enviar link",
+    reset: "Salvar senha",
+  };
   const input =
     "w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-foreground transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-ring/20";
 
@@ -162,7 +188,9 @@ function AuthPage() {
             <h2 className="font-logo text-4xl font-black leading-tight text-foreground">
               A mesa inteira, <span className="text-primary">organizada</span>.
             </h2>
-            <p className="mt-4 text-muted-foreground">Fichas, livros e um mestre com IA que conhece seus personagens.</p>
+            <p className="mt-4 text-muted-foreground">
+              Fichas, livros e um mestre com IA que conhece seus personagens.
+            </p>
             <ul className="mt-10 space-y-5">
               {[
                 [MessageSquare, "Chat que lê suas fichas e seus livros"],
@@ -172,7 +200,10 @@ function AuthPage() {
               ].map(([Icon, text]) => {
                 const I = Icon as typeof MessageSquare;
                 return (
-                  <li key={text as string} className="flex items-center gap-3 text-sm text-foreground/85">
+                  <li
+                    key={text as string}
+                    className="flex items-center gap-3 text-sm text-foreground/85"
+                  >
                     <span className="flex size-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
                       <I className="size-4 text-primary" />
                     </span>
@@ -188,14 +219,19 @@ function AuthPage() {
 
       {/* Formulário */}
       <main className="relative flex items-center justify-center px-5 py-12">
-        <Link to="/" className="absolute left-5 top-5 flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        <Link
+          to="/"
+          className="absolute left-5 top-5 flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
           <ArrowLeft className="size-4" /> Início
         </Link>
         <div className="w-full max-w-sm animate-rise">
           <div className="mb-8 lg:hidden">
             <Logo size="size-9" text="text-2xl" />
           </div>
-          <h1 className="font-logo text-3xl font-black tracking-tight text-foreground">{titles[mode][0]}</h1>
+          <h1 className="font-logo text-3xl font-black tracking-tight text-foreground">
+            {titles[mode][0]}
+          </h1>
           <p className="mt-2 text-sm text-muted-foreground">{titles[mode][1]}</p>
 
           {(mode === "login" || mode === "signup") && (
@@ -216,8 +252,18 @@ function AuthPage() {
           <form onSubmit={handleSubmit} className="mt-6 space-y-3">
             {mode !== "reset" && (
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">E-mail</span>
-                <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" className={input} />
+                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                  E-mail
+                </span>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="seu@email.com"
+                  className={input}
+                />
               </label>
             )}
             {mode !== "forgot" && (
@@ -225,7 +271,11 @@ function AuthPage() {
                 <span className="mb-1.5 flex items-center justify-between text-xs font-medium text-muted-foreground">
                   {mode === "reset" ? "Senha nova" : "Senha"}
                   {mode === "login" && (
-                    <button type="button" onClick={() => switchMode("forgot")} className="text-xs text-muted-foreground hover:text-primary">
+                    <button
+                      type="button"
+                      onClick={() => switchMode("forgot")}
+                      className="text-xs text-muted-foreground hover:text-primary"
+                    >
                       Esqueci a senha
                     </button>
                   )}
@@ -253,13 +303,26 @@ function AuthPage() {
               </label>
             )}
 
-            {error && <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+            {error && (
+              <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </p>
+            )}
             {unconfirmed && (
-              <button type="button" onClick={resendConfirmation} disabled={loading} className="text-sm text-primary underline-offset-4 hover:underline disabled:opacity-50">
+              <button
+                type="button"
+                onClick={resendConfirmation}
+                disabled={loading}
+                className="text-sm text-primary underline-offset-4 hover:underline disabled:opacity-50"
+              >
                 Reenviar e-mail de confirmação
               </button>
             )}
-            {message && <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground">{message}</p>}
+            {message && (
+              <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-foreground">
+                {message}
+              </p>
+            )}
 
             <button
               type="submit"
@@ -271,12 +334,18 @@ function AuthPage() {
           </form>
 
           {(mode === "forgot" || mode === "reset") && (
-            <button type="button" onClick={() => switchMode("login")} className="mt-5 text-sm text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className="mt-5 text-sm text-muted-foreground hover:text-foreground"
+            >
               ← Voltar para entrar
             </button>
           )}
           {mode === "signup" && (
-            <p className="mt-6 text-xs leading-relaxed text-muted-foreground">Ao criar a conta você recebe um e-mail de confirmação. Confira também a caixa de spam.</p>
+            <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
+              Ao criar a conta você recebe um e-mail de confirmação. Confira também a caixa de spam.
+            </p>
           )}
         </div>
       </main>

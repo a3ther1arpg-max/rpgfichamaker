@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { siteUrl } from "@/lib/site-url";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -150,7 +151,7 @@ function PerfilPage() {
     setBusy("email");
     const { error } = await supabase.auth.updateUser(
       { email: v },
-      { emailRedirectTo: `${window.location.origin}/perfil` },
+      { emailRedirectTo: siteUrl("/perfil") },
     );
     setBusy(null);
     setMsg(
