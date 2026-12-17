@@ -6,6 +6,7 @@ import { ALL_POWERS, CLASS_FEATURES, ORIGINS, RITUAL_COST, TRAILS } from "./comp
 import { RITUALS } from "./rituals";
 import { ITEMS } from "./items";
 import { fold } from "./automation";
+import { isConsumable } from "./item-mods";
 
 /** Nome comparável: sem acento, sem parênteses, sem prefixos como "Trilha:". */
 export const key = (t: string) =>
@@ -128,7 +129,10 @@ export function adoptCompendium(s: Sheet): Sheet {
     };
   });
 
-  const inventory: Item[] = s.inventory.map((it) => {
+  const inventory: Item[] = s.inventory.map((raw) => {
+    // consumíveis já chegam marcados
+    const it: Item =
+      raw.consumable === undefined && isConsumable(raw) ? { ...raw, consumable: true } : raw;
     const b = ITEMS.find((x) => key(x.name) === key(it.name));
     if (!b) return it;
     return {

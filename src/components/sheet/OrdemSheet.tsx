@@ -49,7 +49,7 @@ import { RITUALS } from "@/lib/ordem/rituals";
 import { CATEGORY_LABEL, ITEMS } from "@/lib/ordem/items";
 import { emitRoll, type RollEvent } from "@/lib/roll-events";
 import { rollDamage as rollDamageExpr } from "@/lib/combat";
-import { GRIMOIRE_RITUALS, GrimoireBook } from "./Grimoire";
+import { COVERS, GRIMOIRE_RITUALS, GrimoireBook, coverColors } from "./Grimoire";
 import { adoptCompendium, adoptablePowers } from "@/lib/ordem/adopt";
 import { ritualModes, type RitualModeKey } from "@/lib/ordem/ritual-modes";
 import { consumableRoll, isConsumable, itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
@@ -1141,6 +1141,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       ...(it.element ? { element: it.element } : {}),
       ...(it.mods ? { mods: it.mods } : {}),
     };
+    if (isConsumable(item)) item.consumable = true;
     const patch: Partial<Sheet> = { inventory: [...s.inventory, item] };
     if (it.kind === "Arma") {
       const ranged = it.range && it.range !== "—";
@@ -1599,6 +1600,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           <GrimoireBook
             title={s.inventory[grimoireAt]!.grimoire!.title}
             rituals={s.inventory[grimoireAt]!.grimoire!.rituals}
+            color={s.inventory[grimoireAt]!.grimoire!.color}
+            trim={s.inventory[grimoireAt]!.grimoire!.trim}
             owner={s.name}
             onClose={() => setGrimoireAt(null)}
           />
@@ -2905,11 +2908,21 @@ function GrimoireEditor({
   limit,
   onChange,
 }: {
-  value: { title?: string; rituals: string[] };
+  value: NonNullable<Item["grimoire"]>;
   limit: number;
-  onChange: (g: { title?: string; rituals: string[] }) => void;
+  onChange: (g: NonNullable<Item["grimoire"]>) => void;
 }) {
   const [q, setQ] = useState("");
+  const [colorOpen, setColorOpen] = useState(false);
+  const cover = coverColors(value.color, value.trim);
+  const setCover = (p: { color?: string | undefined; trim?: string | undefined }) => {
+    const { color: _c, trim: _t, ...rest } = value;
+    void _c;
+    void _t;
+    const color = "color" in p ? p.color : value.color;
+    const trim = "trim" in p ? p.trim : value.trim;
+    onChange({ ...rest, ...(color ? { color } : {}), ...(trim ? { trim } : {}) });
+  };
   const chosen = new Set(value.rituals.map(fold));
   const full = value.rituals.length >= limit;
   const options = GRIMOIRE_RITUALS.filter(
@@ -2922,6 +2935,78 @@ function GrimoireEditor({
         value={value.title}
         onChange={(v) => onChange({ ...value, title: v || undefined } as typeof value)}
       />
+      <div>
+        <button
+          type="button"
+          onClick={() => setColorOpen(!colorOpen)}
+          className="flex items-center gap-2 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-foreground hover:border-primary"
+        >
+          <span
+            className="size-4 rounded-sm ring-2"
+            style={{ background: cover.base, boxShadow: `0 0 0 2px ${cover.trim}` }}
+          />
+          Cor da capa
+          <ChevronDown
+            className={`size-3.5 transition-transform ${colorOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+        {colorOpen && (
+          <div className="mt-2 space-y-2 rounded-lg border border-white/10 bg-black/30 p-2">
+            {["Elementos", "Cores"].map((g) => (
+              <div key={g}>
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {g}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {COVERS.filter((c) => c.group === g).map((c) => {
+                    const on = value.color === c.key || (!value.color && c.key === "couro");
+                    return (
+                      <button
+                        key={c.key}
+                        type="button"
+                        title={c.label}
+                        onClick={() => setCover({ color: c.key, trim: undefined })}
+                        className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] ${on ? "border-primary text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+                      >
+                        <span
+                          className="size-3.5 rounded-full"
+                          style={{ background: c.base, boxShadow: `inset 0 0 0 2px ${c.trim}` }}
+                        />
+                        {c.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Personalizada
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-foreground">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={cover.base}
+                    onChange={(e) => setCover({ color: e.target.value })}
+                    className="size-7 cursor-pointer rounded border-0 bg-transparent"
+                  />
+                  Capa
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={cover.trim}
+                    onChange={(e) => setCover({ trim: e.target.value })}
+                    className="size-7 cursor-pointer rounded border-0 bg-transparent"
+                  />
+                  Detalhes e título
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
         <span className="font-semibold uppercase tracking-wider">Rituais escritos</span>
         <span className={full ? "text-primary" : ""}>

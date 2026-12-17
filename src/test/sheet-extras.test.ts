@@ -69,6 +69,7 @@ describe("consumables and warnings", () => {
     expect(isConsumable({ name: "Cicatrizante" })).toBe(true);
     expect(isConsumable({ name: "Katana" })).toBe(false);
     expect(isConsumable({ name: "Katana", consumable: true })).toBe(true);
+    expect(isConsumable({ name: "Granada incendiária", consumable: false })).toBe(false);
   });
   it("does not complain about extra trained skills", () => {
     const s = base({

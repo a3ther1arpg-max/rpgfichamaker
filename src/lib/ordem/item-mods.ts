@@ -302,7 +302,7 @@ export function weaponEffect(list: AppliedUpgrade[] | undefined) {
 // ---------------- Consumíveis ----------------
 
 const CONSUMABLE_NAME =
-  /granada|mina antipessoal|cicatrizante|medicamento|remedio|ração|racao|bomba|explosivo|dose|pilula|pílula|frasco|pocao|poção|soro|seringa|injecao|injeção|curativo|bandagem|primeiros socorros|muni[cç][aã]o|flecha|virote|cartucho|sinalizador|molotov|elixir|ampola/i;
+  /granada|mina antipessoal|cicatrizante|medicamento|remedio|ração|racao|bomba|explosivo|dose|pilula|pílula|frasco|pocao|poção|soro|seringa|injecao|injeção|curativo|bandagem|primeiros socorros|muni[cç][aã]o|flecha|virote|cartucho|sinalizador|molotov|elixir|ampola|antidoto|antídoto|adrenalina|estimulante|analgesico|analgésico|sedativo|veneno|spray|morfina|stimpack|kit de primeiros/i;
 
 /** Item que some/gasta ao usar. O campo `consumable` da ficha manda; sem ele, deduz pelo nome. */
 export function isConsumable(it: {

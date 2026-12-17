@@ -24,7 +24,39 @@ export const GRIMOIRE_RITUALS = RITUALS.filter((r) => r.circle <= 2);
 export const findRitual = (name: string) => RITUALS.find((r) => fold(r.name) === fold(name));
 
 const PAPER = "radial-gradient(ellipse at 30% 20%, #efe2c2 0%, #e2cfa3 55%, #cdb27e 100%)";
-const LEATHER = "radial-gradient(ellipse at 40% 35%, #5a1a1f 0%, #3a0f13 55%, #1e0709 100%)";
+/** Capas prontas: cor do couro e dos detalhes (moldura, sigilo e título). */
+export const COVERS: { key: string; label: string; base: string; trim: string; group: string }[] = [
+  { key: "Sangue", label: "Sangue", base: "#7a0f1a", trim: "#e7c77d", group: "Elementos" },
+  { key: "Morte", label: "Morte", base: "#2a2a2e", trim: "#c9c9d1", group: "Elementos" },
+  { key: "Energia", label: "Energia", base: "#4c1d95", trim: "#d8c4ff", group: "Elementos" },
+  {
+    key: "Conhecimento",
+    label: "Conhecimento",
+    base: "#6b4e0a",
+    trim: "#f2cf6b",
+    group: "Elementos",
+  },
+  { key: "Medo", label: "Medo", base: "#123a44", trim: "#a5e6f0", group: "Elementos" },
+  { key: "couro", label: "Couro", base: "#5a1a1f", trim: "#e7c77d", group: "Cores" },
+  { key: "ebano", label: "Ébano", base: "#141414", trim: "#d4af37", group: "Cores" },
+  { key: "floresta", label: "Floresta", base: "#1f3d22", trim: "#c8a46a", group: "Cores" },
+  { key: "oceano", label: "Oceano", base: "#16345e", trim: "#d6dde8", group: "Cores" },
+  { key: "vinho", label: "Vinho", base: "#4a0d2b", trim: "#f0b7c8", group: "Cores" },
+  { key: "ferrugem", label: "Ferrugem", base: "#7a3a12", trim: "#f3d29b", group: "Cores" },
+  { key: "marfim", label: "Marfim", base: "#d9cfb4", trim: "#4a3418", group: "Cores" },
+];
+
+/** Cores da capa: uma capa pronta (chave) ou cor livre (#hex) com detalhes próprios. */
+export function coverColors(color?: string, trim?: string) {
+  const c = COVERS.find((x) => x.key === color);
+  return {
+    base: c?.base ?? (color?.startsWith("#") ? color : "#5a1a1f"),
+    trim: trim ?? c?.trim ?? "#e7c77d",
+  };
+}
+
+const leather = (base: string) =>
+  `radial-gradient(ellipse at 40% 35%, color-mix(in oklab, ${base}, white 10%) 0%, ${base} 55%, color-mix(in oklab, ${base}, black 60%) 100%)`;
 
 function Page({ side, children }: { side: "left" | "right"; children?: ReactNode }) {
   return (
@@ -116,9 +148,15 @@ function RitualPage({ r, n }: { r: CompendiumRitual; n: number }) {
   );
 }
 
-function Sigil({ className }: { className?: string }) {
+function Sigil({ className, style }: { className?: string; style?: React.CSSProperties }) {
   return (
-    <svg viewBox="0 0 100 100" className={className} fill="none" stroke="currentColor">
+    <svg
+      viewBox="0 0 100 100"
+      className={className}
+      style={style}
+      fill="none"
+      stroke="currentColor"
+    >
       <circle cx="50" cy="50" r="44" strokeWidth="1.5" />
       <circle cx="50" cy="50" r="36" strokeWidth="0.8" strokeDasharray="3 3" />
       <path d="M50 10 L84 70 L16 70 Z" strokeWidth="1.4" />
@@ -132,8 +170,12 @@ export function GrimoireBook({
   title,
   rituals,
   owner,
+  color,
+  trim,
   onClose,
 }: {
+  color?: string | undefined;
+  trim?: string | undefined;
   title?: string | undefined;
   rituals: string[];
   owner?: string | undefined;
@@ -146,6 +188,8 @@ export function GrimoireBook({
   const [entered, setEntered] = useState(false);
   const drag = useRef<number | null>(null);
   const name = title?.trim() || "Grimório";
+  const cover = coverColors(color, trim);
+  const LEATHER = leather(cover.base);
 
   const next = () => setFlipped((f) => Math.min(leaves, f + 1));
   const prev = () => setFlipped((f) => Math.max(0, f - 1));
@@ -174,14 +218,20 @@ export function GrimoireBook({
         className="absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-r-md border-l-4 border-black/40 p-6 text-center"
         style={{
           background: LEATHER,
-          boxShadow: "inset 0 0 0 6px #2a0a0d, inset 0 0 0 8px #b48a46, inset 0 0 40px #000",
+          boxShadow: `inset 0 0 0 6px color-mix(in oklab, ${cover.base}, black 50%), inset 0 0 0 8px ${cover.trim}, inset 0 0 40px #000`,
         }}
       >
-        <Sigil className="size-1/2 text-[#c9a25a] opacity-80" />
-        <div className="font-display text-[clamp(18px,3.4vw,30px)] font-bold tracking-wide text-[#e7c77d] drop-shadow-[0_2px_4px_#000]">
+        <Sigil className="size-1/2 opacity-80" style={{ color: cover.trim }} />
+        <div
+          className="font-display text-[clamp(18px,3.4vw,30px)] font-bold tracking-wide drop-shadow-[0_2px_4px_#0009]"
+          style={{ color: cover.trim }}
+        >
           {name}
         </div>
-        <div className="text-[10px] uppercase tracking-[0.3em] text-[#c9a25a]/70">
+        <div
+          className="text-[10px] uppercase tracking-[0.3em] opacity-70"
+          style={{ color: cover.trim }}
+        >
           clique para abrir
         </div>
       </div>

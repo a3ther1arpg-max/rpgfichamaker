@@ -89,7 +89,14 @@ export type Item = {
   /** item que se gasta ao usar (granada, cicatrizante...); sem o campo, o site deduz pelo nome */
   consumable?: boolean;
   /** Grimório Ritualístico: título na capa e rituais escritos nele */
-  grimoire?: { title?: string; rituals: string[] };
+  grimoire?: {
+    title?: string;
+    rituals: string[];
+    /** capa: chave de uma capa pronta (ex.: "Sangue") ou cor livre "#hex" */
+    color?: string;
+    /** cor dos detalhes da capa (moldura e título) */
+    trim?: string;
+  };
 };
 
 export type Sheet = {
