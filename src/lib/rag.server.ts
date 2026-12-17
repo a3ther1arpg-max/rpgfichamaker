@@ -42,7 +42,10 @@ export async function ocrSmallPdf(bytes: Uint8Array, pageNumbers: number[]): Pro
   const parts = text.split(/===\s*P[ÁA]GINA\s*(\d+)\s*===/i);
   if (parts.length > 1) {
     for (let j = 1; j < parts.length; j += 2) {
-      out.push({ page: parseInt(parts[j] ?? "0", 10) || pageNumbers[0]!, text: parts[j + 1] ?? "" });
+      out.push({
+        page: parseInt(parts[j] ?? "0", 10) || pageNumbers[0]!,
+        text: parts[j + 1] ?? "",
+      });
     }
   } else if (text.trim()) {
     out.push({ page: pageNumbers[0]!, text });
@@ -58,27 +61,31 @@ export async function ocrImages(images: { page: number; base64: string }[]): Pro
   const { streamText } = await import("ai");
   const { createVisionModel } = await import("./gateway.server");
   const model = createVisionModel();
-  if (!model) throw new Error("OCR de páginas digitalizadas precisa da NVIDIA_API_KEY (ou GEMINI_API_KEY).");
-  const out: PdfPage[] = [];
-  for (const img of images) {
-    const result = streamText({
-      model,
-      maxRetries: 1,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "Esta imagem é uma página digitalizada de um livro de RPG. Transcreva TODO o texto fielmente, em português, na ordem de leitura (colunas da esquerda para a direita), preservando tabelas como texto. Responda só com a transcrição, sem comentários.",
-            },
-            { type: "image", image: img.base64, mediaType: "image/jpeg" },
-          ],
-        },
-      ],
-    });
-    const text = (await result.text).trim();
-    if (text) out.push({ page: img.page, text });
-  }
+  if (!model)
+    throw new Error("OCR de páginas digitalizadas precisa da NVIDIA_API_KEY (ou GEMINI_API_KEY).");
+  // Todas as páginas do lote ao mesmo tempo (cada uma é uma chamada independente à IA de visão).
+  const results = await Promise.all(
+    images.map(async (img): Promise<PdfPage | null> => {
+      const result = streamText({
+        model,
+        maxRetries: 1,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Esta imagem é uma página digitalizada de um livro de RPG. Transcreva TODO o texto fielmente, em português, na ordem de leitura (colunas da esquerda para a direita), preservando tabelas como texto. Responda só com a transcrição, sem comentários.",
+              },
+              { type: "image", image: img.base64, mediaType: "image/jpeg" },
+            ],
+          },
+        ],
+      });
+      const text = (await result.text).trim();
+      return text ? { page: img.page, text } : null;
+    }),
+  );
+  const out = results.filter((p): p is PdfPage => p !== null);
   return out;
 }

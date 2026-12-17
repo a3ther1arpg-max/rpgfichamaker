@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { OCR_MAX_PAGES, chunkPages, isScanned, type Chunk, type PdfPage } from "./chunking";
-import { ingestChunks, ocrBatch, ocrCapabilities, ocrImageBatch, startIngest } from "./documents.functions";
+import {
+  ingestChunks,
+  ocrBatch,
+  ocrCapabilities,
+  ocrImageBatch,
+  startIngest,
+} from "./documents.functions";
 
 /**
  * Processamento de PDFs no navegador: extrai o texto com pdf.js (em um worker),
@@ -21,7 +27,11 @@ function emit() {
 }
 function setJob(id: string, patch: Partial<IngestJob>) {
   const prev = jobs.get(id) ?? { documentId: id, phase: "", progress: 0 };
-  jobs.set(id, { ...prev, ...patch, progress: Math.max(prev.progress, patch.progress ?? prev.progress) });
+  jobs.set(id, {
+    ...prev,
+    ...patch,
+    progress: Math.max(prev.progress, patch.progress ?? prev.progress),
+  });
   emit();
 }
 
@@ -78,9 +88,11 @@ function toBase64(bytes: Uint8Array): Promise<string> {
 }
 
 const CHUNK_BATCH = 150;
-const EMBED_CONCURRENCY = 4;
+const EMBED_CONCURRENCY = 6;
+const PAGE_WINDOW = 8;
 const OCR_GROUP = 3;
-const OCR_CONCURRENCY = 3;
+const OCR_CONCURRENCY = 4;
+const IMAGE_OCR_CONCURRENCY = 4;
 
 /** Mantém a fila de embeddings do servidor andando enquanto a aba está aberta. */
 let pumping = false;
@@ -88,7 +100,7 @@ export async function pumpEmbeddingQueue() {
   if (pumping) return;
   pumping = true;
   try {
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 1000; i++) {
       const { data } = await supabase.auth.getSession();
       if (!data.session) break;
       const res = await fetch("/api/public/embed-queue", {
@@ -96,10 +108,18 @@ export async function pumpEmbeddingQueue() {
         headers: { Authorization: `Bearer ${data.session.access_token}` },
       });
       if (!res.ok) break;
-      const json = (await res.json()) as { remaining: number; rateLimited: boolean; failure: string | null };
-      if (json.remaining === 0) break;
+      const json = (await res.json()) as {
+        remaining: number;
+        rateLimited: boolean;
+        failure: string | null;
+      };
       if (json.failure) break;
-      if (json.rateLimited) await new Promise((r) => setTimeout(r, 20_000));
+      if (json.rateLimited) await new Promise((r) => setTimeout(r, 15_000));
+      else if (json.remaining === 0) {
+        // O livro ainda pode estar sendo lido: espera um pouco por trechos novos antes de parar.
+        if (jobs.size === 0) break;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
     }
   } finally {
     pumping = false;
@@ -111,12 +131,18 @@ let extractionChain: Promise<void> = Promise.resolve();
 
 export function ingestPdf(documentId: string, source: Blob | (() => Promise<Blob>)) {
   if (jobs.has(documentId)) return;
-  setJob(documentId, { phase: typeof source === "function" ? "Baixando o arquivo" : "Na fila", progress: 0 });
+  setJob(documentId, {
+    phase: typeof source === "function" ? "Baixando o arquivo" : "Na fila",
+    progress: 0,
+  });
   extractionChain = extractionChain.then(() => runIngest(documentId, source)).catch(() => {});
 }
 
 /** Página digitalizada → JPEG em base64 (sem o prefixo data:). Largura máx. ~1400 px. */
-async function renderPageJpeg(pdf: { getPage: (n: number) => Promise<PdfPageProxyLike> }, n: number): Promise<string> {
+async function renderPageJpeg(
+  pdf: { getPage: (n: number) => Promise<PdfPageProxyLike> },
+  n: number,
+): Promise<string> {
   const page = await pdf.getPage(n);
   const base = page.getViewport({ scale: 1 });
   const scale = Math.min(2, 1400 / base.width);
@@ -133,7 +159,11 @@ async function renderPageJpeg(pdf: { getPage: (n: number) => Promise<PdfPageProx
 }
 type PdfPageProxyLike = {
   getViewport: (o: { scale: number }) => { width: number; height: number };
-  render: (o: { canvasContext: CanvasRenderingContext2D; viewport: unknown; canvas: HTMLCanvasElement }) => { promise: Promise<void> };
+  render: (o: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: unknown;
+    canvas: HTMLCanvasElement;
+  }) => { promise: Promise<void> };
   cleanup: () => void;
 };
 
@@ -143,7 +173,10 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     source = typeof input === "function" ? await input() : input;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Não foi possível baixar o arquivo.";
-    await supabase.from("documents").update({ status: "error", error: `${message} Envie o PDF novamente.` }).eq("id", documentId);
+    await supabase
+      .from("documents")
+      .update({ status: "error", error: `${message} Envie o PDF novamente.` })
+      .eq("id", documentId);
     jobs.delete(documentId);
     emit();
     return;
@@ -156,7 +189,10 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     const now = Date.now();
     if (now - lastDbUpdate > 1500) {
       lastDbUpdate = now;
-      void supabase.from("documents").update({ progress: Math.round(progress) }).eq("id", documentId);
+      void supabase
+        .from("documents")
+        .update({ progress: Math.round(progress) })
+        .eq("id", documentId);
     }
   };
 
@@ -166,7 +202,8 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     const pdfjs = await import("pdfjs-dist");
     const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
     pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) }).promise;
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) })
+      .promise;
     const numPages = pdf.numPages;
 
     let chunkIndex = 0;
@@ -206,25 +243,44 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
       }
     };
 
-    let buffer: PdfPage[] = [];
-    for (let n = 1; n <= numPages; n++) {
+    const readText = async (n: number) => {
       const page = await pdf.getPage(n);
       const content = await page.getTextContent();
       const text = content.items
         .map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : " ") : ""))
         .join("");
       page.cleanup();
-      extracted++;
-      if (isScanned(text)) scanned.push(n);
-      else buffer.push({ page: n, text });
+      return text;
+    };
 
-      if (buffer.length >= 20 || n === numPages) {
+    // Lê várias páginas de uma vez (o worker do pdf.js atende em paralelo) e já manda os trechos;
+    // a fila de embeddings começa a andar enquanto o resto do livro ainda está sendo lido.
+    let buffer: PdfPage[] = [];
+    let pumpStarted = false;
+    for (let start = 1; start <= numPages; start += PAGE_WINDOW) {
+      const nums = Array.from(
+        { length: Math.min(PAGE_WINDOW, numPages - start + 1) },
+        (_, i) => start + i,
+      );
+      const texts = await Promise.all(nums.map(readText));
+      nums.forEach((n, i) => {
+        const text = texts[i]!;
+        if (isScanned(text)) scanned.push(n);
+        else buffer.push({ page: n, text });
+      });
+      extracted += nums.length;
+      const last = nums[nums.length - 1]!;
+      if (buffer.length >= 20 || last === numPages) {
         const chunks = chunkPages(buffer, chunkIndex);
         chunkIndex += chunks.length;
         buffer = [];
         await sendChunks(chunks);
+        if (!pumpStarted && doneBatches > 0) {
+          pumpStarted = true;
+          void pumpEmbeddingQueue();
+        }
       }
-      if (n % 5 === 0) reportProgress(progressNow(), `Lendo página ${n} de ${numPages}`);
+      reportProgress(progressNow(), `Lendo página ${last} de ${numPages}`);
     }
     await pdf.cleanup();
     void pdf.loadingTask.destroy();
@@ -247,29 +303,40 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           const chunks = chunkPages(pages, chunkIndex);
           chunkIndex += chunks.length;
           await sendChunks(chunks);
+          void pumpEmbeddingQueue();
         } catch {
           ocrFailed += group.length;
         }
         ocrDone += group.length;
-        reportProgress(progressNow(), `Transcrevendo páginas digitalizadas (${ocrDone}/${ocrTotal})`);
+        reportProgress(
+          progressNow(),
+          `Transcrevendo páginas digitalizadas (${ocrDone}/${ocrTotal})`,
+        );
       };
 
       if (caps.pdf) {
         const { PDFDocument } = await import("pdf-lib");
-        const original = await PDFDocument.load(await source.arrayBuffer(), { ignoreEncryption: true });
+        const original = await PDFDocument.load(await source.arrayBuffer(), {
+          ignoreEncryption: true,
+        });
         await pool(groups, OCR_CONCURRENCY, async (group) => {
           const doc = await PDFDocument.create();
-          const copied = await doc.copyPages(original, group.map((p) => p - 1));
+          const copied = await doc.copyPages(
+            original,
+            group.map((p) => p - 1),
+          );
           copied.forEach((p) => doc.addPage(p));
           const pdfBase64 = await toBase64(await doc.save());
           await handle(group, () => ocrBatch({ data: { documentId, pages: group, pdfBase64 } }));
         });
       } else if (caps.images) {
         // Sem modelo que leia PDF: renderiza as páginas como imagens e usa a IA de visão da NVIDIA.
-        const pdfImg = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) }).promise;
-        await pool(groups, 2, async (group) => {
+        const pdfImg = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) })
+          .promise;
+        await pool(groups, IMAGE_OCR_CONCURRENCY, async (group) => {
           const images: { page: number; base64: string }[] = [];
-          for (const n of group) images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
+          for (const n of group)
+            images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
           await handle(group, () => ocrImageBatch({ data: { documentId, images } }));
         });
         await pdfImg.cleanup();
@@ -291,8 +358,10 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     }
 
     const notes = [
-      scanned.length > OCR_MAX_PAGES && `Apenas as primeiras ${OCR_MAX_PAGES} de ${scanned.length} páginas digitalizadas foram transcritas.`,
-      ocrSkipped && `${scanned.length} página(s) digitalizada(s) não foram lidas: configure NVIDIA_API_KEY ou GEMINI_API_KEY e clique em Reprocessar.`,
+      scanned.length > OCR_MAX_PAGES &&
+        `Apenas as primeiras ${OCR_MAX_PAGES} de ${scanned.length} páginas digitalizadas foram transcritas.`,
+      ocrSkipped &&
+        `${scanned.length} página(s) digitalizada(s) não foram lidas: configure NVIDIA_API_KEY ou GEMINI_API_KEY e clique em Reprocessar.`,
       ocrFailed > 0 && `${ocrFailed} página(s) digitalizada(s) não puderam ser lidas.`,
     ].filter(Boolean);
     const note = notes.length ? notes.join(" ") : null;
@@ -303,7 +372,10 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     void pumpEmbeddingQueue();
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro desconhecido ao processar o PDF.";
-    await supabase.from("documents").update({ status: "error", error: message }).eq("id", documentId);
+    await supabase
+      .from("documents")
+      .update({ status: "error", error: message })
+      .eq("id", documentId);
   } finally {
     jobs.delete(documentId);
     emit();

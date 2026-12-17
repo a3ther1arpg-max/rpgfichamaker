@@ -6,7 +6,8 @@ import { createFileRoute } from "@tanstack/react-router";
  * Processa um volume limitado por chamada; é idempotente (só pega trechos sem embedding).
  */
 const BATCH = 50;
-const MAX_BATCHES = 8;
+/** Lotes enviados ao mesmo tempo à IA de embeddings (cada "pista" pega o próximo lote livre). */
+const LANES = Math.max(1, Math.min(8, Number(process.env["EMBED_LANES"]) || 4));
 const TIME_BUDGET_MS = 40_000;
 
 async function authorize(request: Request): Promise<boolean> {
@@ -14,7 +15,11 @@ async function authorize(request: Request): Promise<boolean> {
   // Agendador: token aleatório gerado e guardado só no banco
   const queueToken = request.headers.get("x-queue-token");
   if (queueToken) {
-    const { data } = await supabaseAdmin.from("app_secrets").select("value").eq("key", "queue_token").maybeSingle();
+    const { data } = await supabaseAdmin
+      .from("app_secrets")
+      .select("value")
+      .eq("key", "queue_token")
+      .maybeSingle();
     if (!data?.value || data.value.length !== queueToken.length) return false;
     const { timingSafeEqual } = await import("node:crypto");
     return timingSafeEqual(Buffer.from(data.value), Buffer.from(queueToken));
@@ -37,35 +42,58 @@ export const Route = createFileRoute("/api/public/embed-queue")({
         const started = Date.now();
         let processed = 0;
         let rateLimited = false;
-        let failure: string | null = null;
+        let failure = null as string | null;
         const touched = new Set<string>();
 
-        for (let b = 0; b < MAX_BATCHES && Date.now() - started < TIME_BUDGET_MS; b++) {
-          const { data: rows, error } = await supabaseAdmin.rpc("claim_pending_chunks", { n: BATCH });
-          if (error) {
-            failure = error.message;
-            break;
-          }
-          if (!rows || rows.length === 0) break;
-          rows.forEach((r) => touched.add(r.document_id));
-          try {
-            const vectors = await embedTexts(rows.map((r) => r.content));
-            const { error: setErr } = await supabaseAdmin.rpc("set_chunk_embeddings", {
-              ids: rows.map((r) => r.id),
-              embs: vectors.map((v) => JSON.stringify(v)),
+        // Várias pistas em paralelo: cada uma reserva um lote (skip locked), gera os vetores e salva.
+        // Para todas ao primeiro limite de taxa ou erro, e quando o tempo da chamada acaba.
+        let stop = false;
+        const lane = async () => {
+          while (!stop && Date.now() - started < TIME_BUDGET_MS) {
+            const { data: rows, error } = await supabaseAdmin.rpc("claim_pending_chunks", {
+              n: BATCH,
             });
-            if (setErr) throw new Error(setErr.message);
-            processed += rows.length;
-          } catch (err) {
-            await supabaseAdmin.rpc("release_chunks", { ids: rows.map((r) => r.id) });
-            if (err instanceof RateLimitError) rateLimited = true;
-            else failure = (err as Error).message;
-            break;
+            if (error) {
+              failure = error.message;
+              stop = true;
+              return;
+            }
+            if (!rows || rows.length === 0) return;
+            rows.forEach((r) => touched.add(r.document_id));
+            try {
+              const vectors = await embedTexts(rows.map((r) => r.content));
+              const { error: setErr } = await supabaseAdmin.rpc("set_chunk_embeddings", {
+                ids: rows.map((r) => r.id),
+                embs: vectors.map((v) => JSON.stringify(v)),
+              });
+              if (setErr) throw new Error(setErr.message);
+              processed += rows.length;
+            } catch (err) {
+              await supabaseAdmin.rpc("release_chunks", { ids: rows.map((r) => r.id) });
+              if (err instanceof RateLimitError) rateLimited = true;
+              else failure = (err as Error).message;
+              stop = true;
+              return;
+            }
           }
-        }
+        };
+        await Promise.all(
+          Array.from({ length: LANES }, (_, i) =>
+            new Promise((r) => setTimeout(r, i * 150)).then(lane),
+          ),
+        );
 
-        if (touched.size > 0) {
-          await supabaseAdmin.rpc("refresh_document_progress", { doc_ids: [...touched] });
+        // Também confere livros já lidos que estão esperando: os vetores podem ter terminado
+        // antes de o navegador marcar o livro como lido (a fila agora roda durante a leitura).
+        const { data: waiting } = await supabaseAdmin
+          .from("documents")
+          .select("id")
+          .eq("status", "processing")
+          .eq("extracted", true)
+          .limit(50);
+        const toRefresh = new Set([...touched, ...(waiting ?? []).map((d) => d.id)]);
+        if (toRefresh.size > 0) {
+          await supabaseAdmin.rpc("refresh_document_progress", { doc_ids: [...toRefresh] });
         }
         // Indexação indisponível (sem chave, modelo errado...): o livro fica pronto mesmo assim.
         // A IA usa busca por palavras nos trechos; a fila tenta os vetores de novo depois.
