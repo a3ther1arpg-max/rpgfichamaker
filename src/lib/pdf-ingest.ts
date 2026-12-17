@@ -88,6 +88,16 @@ async function sendImages(
 
 /** Texto legível de um erro (o servidor às vezes devolve um objeto, não um Error). */
 function errorText(e: unknown): string {
+  const raw = rawErrorText(e);
+  // Página de erro em HTML (Cloudflare na frente do Supabase/Vercel): mostra só o essencial
+  if (/<!doctype|<html/i.test(raw)) {
+    const code = /\b(5\d\d)\b/.exec(raw)?.[1];
+    return `O servidor ficou sobrecarregado ou demorou demais${code ? ` (erro ${code})` : ""}. Tente de novo em alguns minutos.`;
+  }
+  return raw;
+}
+
+function rawErrorText(e: unknown): string {
   if (e instanceof Error && e.message && e.message !== "[object Object]") return e.message;
   if (e && typeof e === "object") {
     const o = e as Record<string, unknown>;
@@ -95,11 +105,11 @@ function errorText(e: unknown): string {
       const v = o[k];
       if (typeof v === "string" && v && v !== "[object Object]") return v;
       if (v && typeof v === "object") {
-        const inner = errorText(v);
+        const inner = rawErrorText(v);
         if (inner) return inner;
       }
     }
-    if (e instanceof Error && e.cause) return errorText(e.cause);
+    if (e instanceof Error && e.cause) return rawErrorText(e.cause);
     try {
       return JSON.stringify(e);
     } catch {
@@ -118,7 +128,7 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
       last = err;
       const msg = errorText(err);
       // Só re-tenta falhas transitórias (limite de taxa / instabilidade)
-      if (!/429|5\d\d|fetch|network|timeout/i.test(msg)) break;
+      if (!/429|5\d\d|fetch|network|timeout|<!doctype|<html|cloudflare/i.test(msg)) break;
       await new Promise((r) => setTimeout(r, 1500 * 2 ** a + Math.random() * 500));
     }
   }
