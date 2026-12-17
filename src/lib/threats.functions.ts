@@ -118,7 +118,8 @@ function toSheet(o: Record<string, unknown>): Sheet {
           .map(([k, v]) => `${k} ${v}`)
           .join(", ")}`
       : "",
-    list(o["imunidades"]) && `Imunidades: ${list(o["imunidades"])}`,
+    (list(o["imunidades"]) || o["imunidadesAditional"]) &&
+      `Imunidades: ${[list(o["imunidades"]), typeof o["imunidadesAditional"] === "string" ? o["imunidadesAditional"] : ""].filter(Boolean).join(", ")}`,
     list(o["vulnerabilidades"]) && `Vulnerabilidades: ${list(o["vulnerabilidades"])}`,
   ]
     .filter(Boolean)

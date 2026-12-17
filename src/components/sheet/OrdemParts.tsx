@@ -1,6 +1,7 @@
 // Peças da ficha de Ordem: ícones de elemento, editor de automações e o seletor do compêndio.
 
 import { useMemo, useState } from "react";
+import { Portal } from "@/components/Portal";
 import {
   BookOpen,
   Droplet,
@@ -308,116 +309,118 @@ export function CompendiumPicker({
   );
   const hasElements = entries.some((e) => e.element);
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
-      onClick={onClose}
-    >
+    <Portal>
       <div
-        className="animate-rise flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-white/10 bg-[oklch(0.13_0_0)] shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+        onClick={onClose}
       >
-        <div className="flex items-center gap-3 border-b border-border px-5 py-4">
-          <BookOpen className="size-5 text-primary" />
-          <h3 className="flex-1 font-display text-base font-bold tracking-wide text-foreground">
-            {title}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded-md p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-        <div className="space-y-3 border-b border-border px-5 py-3">
-          <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 focus-within:border-primary/60">
-            <Search className="size-4 text-muted-foreground" />
-            <input
-              autoFocus
-              className="w-full bg-transparent py-2 text-sm focus:outline-none"
-              placeholder="Buscar pelo nome ou efeito..."
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
+        <div
+          className="animate-rise flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-white/10 bg-[oklch(0.13_0_0)] shadow-2xl sm:rounded-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center gap-3 border-b border-border px-5 py-4">
+            <BookOpen className="size-5 text-primary" />
+            <h3 className="flex-1 font-display text-base font-bold tracking-wide text-foreground">
+              {title}
+            </h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="rounded-md p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+            >
+              <X className="size-5" />
+            </button>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-            {["Todos", ...groups].map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGroup(g)}
-                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${group === g ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-          {hasElements && <ElementSelect value={element} onChange={setElement} />}
-        </div>
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
-          {list.length === 0 && (
-            <p className="py-10 text-center text-sm text-muted-foreground">Nada encontrado.</p>
-          )}
-          {list.map((e, i) => {
-            const st = e.element ? ELEMENT_STYLE[e.element] : null;
-            const done = added.has(e.key) || owned?.has(fold(e.name));
-            return (
-              <button
-                key={e.key}
-                type="button"
-                onClick={() => {
-                  onPick(e.key);
-                  setAdded((s) => new Set(s).add(e.key));
-                }}
-                style={{
-                  animationDelay: `${Math.min(i, 15) * 18}ms`,
-                  ...(st ? { background: st.bg, borderColor: st.border } : {}),
-                }}
-                className="group flex w-full animate-rise items-start gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-left transition-all hover:-translate-y-px hover:border-primary/50"
-              >
-                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/40">
-                  <ElementIcon element={e.element} className="size-4 text-primary" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-foreground">{e.name}</span>
-                    {e.chips
-                      ?.filter((c): c is string => !!c)
-                      .map((c) => (
-                        <span
-                          key={c}
-                          className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-muted-foreground"
-                        >
-                          {c}
-                        </span>
-                      ))}
-                  </span>
-                  {e.subtitle && (
-                    <span className="block text-[11px] text-muted-foreground">{e.subtitle}</span>
-                  )}
-                  {e.summary && (
-                    <span className="mt-1 block text-xs leading-relaxed text-foreground/75">
-                      {e.summary}
-                    </span>
-                  )}
-                </span>
-                <span
-                  className={`mt-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${done ? "bg-primary/20 text-primary" : "text-muted-foreground group-hover:text-primary"}`}
+          <div className="space-y-3 border-b border-border px-5 py-3">
+            <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 focus-within:border-primary/60">
+              <Search className="size-4 text-muted-foreground" />
+              <input
+                autoFocus
+                className="w-full bg-transparent py-2 text-sm focus:outline-none"
+                placeholder="Buscar pelo nome ou efeito..."
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+              {["Todos", ...groups].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGroup(g)}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${group === g ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
                 >
-                  {done ? (
-                    "Na ficha"
-                  ) : (
-                    <>
-                      <Plus className="size-3" /> Adicionar
-                    </>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+                  {g}
+                </button>
+              ))}
+            </div>
+            {hasElements && <ElementSelect value={element} onChange={setElement} />}
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+            {list.length === 0 && (
+              <p className="py-10 text-center text-sm text-muted-foreground">Nada encontrado.</p>
+            )}
+            {list.map((e, i) => {
+              const st = e.element ? ELEMENT_STYLE[e.element] : null;
+              const done = added.has(e.key) || owned?.has(fold(e.name));
+              return (
+                <button
+                  key={e.key}
+                  type="button"
+                  onClick={() => {
+                    onPick(e.key);
+                    setAdded((s) => new Set(s).add(e.key));
+                  }}
+                  style={{
+                    animationDelay: `${Math.min(i, 15) * 18}ms`,
+                    ...(st ? { background: st.bg, borderColor: st.border } : {}),
+                  }}
+                  className="group flex w-full animate-rise items-start gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-left transition-all hover:-translate-y-px hover:border-primary/50"
+                >
+                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/40">
+                    <ElementIcon element={e.element} className="size-4 text-primary" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-foreground">{e.name}</span>
+                      {e.chips
+                        ?.filter((c): c is string => !!c)
+                        .map((c) => (
+                          <span
+                            key={c}
+                            className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            {c}
+                          </span>
+                        ))}
+                    </span>
+                    {e.subtitle && (
+                      <span className="block text-[11px] text-muted-foreground">{e.subtitle}</span>
+                    )}
+                    {e.summary && (
+                      <span className="mt-1 block text-xs leading-relaxed text-foreground/75">
+                        {e.summary}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`mt-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${done ? "bg-primary/20 text-primary" : "text-muted-foreground group-hover:text-primary"}`}
+                  >
+                    {done ? (
+                      "Na ficha"
+                    ) : (
+                      <>
+                        <Plus className="size-3" /> Adicionar
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
-    </div>
+    </Portal>
   );
 }

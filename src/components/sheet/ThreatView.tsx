@@ -41,6 +41,38 @@ function rollTestText(label: string, test: string): RollResult {
   return rollExpression(test.replace(/\s+/g, ""), label);
 }
 
+/** Elemento opressor: criaturas sofrem mais com ele (Sangue←Morte, Morte←Energia, Energia←Conhecimento, Conhecimento←Sangue). */
+const OPPRESSOR: Record<string, string> = {
+  Sangue: "Morte",
+  Morte: "Energia",
+  Energia: "Conhecimento",
+  Conhecimento: "Sangue",
+};
+
+/** Resistências, imunidades e vulnerabilidades em listas; acrescenta a vulnerabilidade ao elemento opressor quando falta. */
+function threatDefenses(s: Sheet) {
+  const groups = new Map<string, string[]>();
+  for (const part of (s.resistances ?? "").split(/\s*·\s*|\n+/)) {
+    const m = /^\s*(Resistências|Imunidades|Vulnerabilidades)\s*:\s*(.+)$/i.exec(part);
+    if (!m) {
+      if (part.trim()) groups.set("Outros", [...(groups.get("Outros") ?? []), part.trim()]);
+      continue;
+    }
+    const title = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1).toLowerCase();
+    const items = m[2]!.split(/\s*,\s*/).filter(Boolean);
+    groups.set(title, [...(groups.get(title) ?? []), ...items]);
+  }
+  const el = asElement(s.element);
+  const opp = el ? OPPRESSOR[el] : undefined;
+  const vul = groups.get("Vulnerabilidades") ?? [];
+  // Só quando não há nenhuma vulnerabilidade listada (homebrews às vezes escolhem outra)
+  if (opp && vul.length === 0) groups.set("Vulnerabilidades", [`${opp} (elemento opressor)`]);
+  const order = ["Resistências", "Imunidades", "Vulnerabilidades", "Outros"];
+  return order
+    .filter((t) => groups.get(t)?.length)
+    .map((t) => ({ title: t, items: groups.get(t)! }));
+}
+
 export function ThreatView({
   s,
   onPv,
@@ -66,6 +98,7 @@ export function ThreatView({
   const attrs = ATTR_ORDER.filter((k) => s.attributes[k] !== undefined);
   const hasAttrs = attrs.some((k) => (s.attributes[k] ?? 0) !== 0);
   const powers = s.abilities.filter((a) => a.name);
+  const defenses = threatDefenses(s);
   const lbl = "text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground";
   const btn = "flex size-7 items-center justify-center rounded-md text-white/85 hover:bg-white/10";
 
@@ -240,12 +273,26 @@ export function ThreatView({
                 <p className="text-xs uppercase text-foreground/85">{s.senses}</p>
               </div>
             )}
-            {s.resistances && (
-              <div>
-                <h3 className="font-display text-base text-foreground">Resistências</h3>
-                <p className="whitespace-pre-wrap text-xs text-foreground/85">
-                  {s.resistances.split(" · ").join("\n")}
-                </p>
+            {defenses.length > 0 && (
+              <div className="space-y-2">
+                {defenses.map((d) => (
+                  <div key={d.title}>
+                    <h3 className="font-display text-base text-foreground">{d.title}</h3>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {d.items.map((it) => {
+                        const ie = asElement(it.split(" ")[0]);
+                        return (
+                          <span
+                            key={it}
+                            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${d.title === "Vulnerabilidades" ? "border-primary/40 bg-primary/10 text-foreground" : "border-white/10 text-foreground/85"}`}
+                          >
+                            {ie && <ElementIcon element={ie} className="size-3" />} {it}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
             {(s.secondaryElements?.length ?? 0) > 0 && (

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Portal } from "@/components/Portal";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -542,48 +543,50 @@ function AmeacasPage() {
       </div>
 
       {viewing && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:items-center"
-          onClick={() => setViewing(null)}
-        >
-          <div className="my-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={async () => {
-                  const v = viewing;
-                  setBusy(v.slug);
-                  try {
-                    const id = await create(v.sheet);
-                    if (id) navigate({ to: "/fichas/$id", params: { id } });
-                  } catch (e) {
-                    setErr((e as Error).message);
-                  } finally {
-                    setBusy(null);
-                  }
-                }}
-                className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/25"
-              >
-                {busy ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Plus className="size-3.5" />
-                )}{" "}
-                Copiar para minhas ameaças
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                aria-label="Fechar"
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-              >
-                <X className="size-5" />
-              </button>
+        <Portal>
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:items-center"
+            onClick={() => setViewing(null)}
+          >
+            <div className="my-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+              <div className="mb-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={async () => {
+                    const v = viewing;
+                    setBusy(v.slug);
+                    try {
+                      const id = await create(v.sheet);
+                      if (id) navigate({ to: "/fichas/$id", params: { id } });
+                    } catch (e) {
+                      setErr((e as Error).message);
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/25"
+                >
+                  {busy ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="size-3.5" />
+                  )}{" "}
+                  Copiar para minhas ameaças
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  aria-label="Fechar"
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
+              <ThreatView s={viewing.sheet} />
             </div>
-            <ThreatView s={viewing.sheet} />
           </div>
-        </div>
+        </Portal>
       )}
 
       {creating && (
@@ -647,103 +650,105 @@ function CreateThreat({
   const option =
     "flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50";
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <Portal>
       <div
-        className="animate-rise w-full max-w-lg rounded-2xl border border-white/10 bg-[oklch(0.13_0_0)] p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+        onClick={onClose}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold text-foreground">Criar ameaça</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-        {!picking ? (
-          <div className="space-y-2">
-            <button type="button" onClick={() => void onBlank()} className={option}>
-              <FilePlus2 className="size-5 text-primary" />
-              <span>
-                <span className="block text-sm font-semibold text-foreground">Ficha nova</span>
-                <span className="text-xs text-muted-foreground">
-                  Começa do zero: VD, elemento, atributos, ataques e habilidades.
-                </span>
-              </span>
-            </button>
-            <button type="button" onClick={() => setPicking(true)} className={option}>
-              <ScrollText className="size-5 text-primary" />
-              <span>
-                <span className="block text-sm font-semibold text-foreground">
-                  Usar uma ficha minha
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  Copia um personagem ou NPC seu como ameaça (a ficha original fica intacta).
-                </span>
-              </span>
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (link.trim()) onImport(link.trim());
-              }}
-              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
-            >
-              <Link2 className="ml-1 size-4 shrink-0 text-primary" />
-              <input
-                className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
-                placeholder="Ou cole o link de uma ameaça do C.R.I.S."
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-              />
-              <button
-                type="submit"
-                disabled={!!busy}
-                className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/20"
-              >
-                {busy ? <Loader2 className="size-4 animate-spin" /> : "Importar"}
-              </button>
-            </form>
-          </div>
-        ) : (
-          <div>
+        <div
+          className="animate-rise w-full max-w-lg rounded-2xl border border-white/10 bg-[oklch(0.13_0_0)] p-5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="font-display text-lg font-bold text-foreground">Criar ameaça</h3>
             <button
               type="button"
-              onClick={() => setPicking(false)}
-              className="mb-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="text-muted-foreground hover:text-foreground"
             >
-              ← Voltar
+              <X className="size-5" />
             </button>
-            <div className="max-h-80 space-y-1.5 overflow-y-auto">
-              {isLoading && <Loader2 className="mx-auto my-6 size-5 animate-spin text-primary" />}
-              {!isLoading && sheets.length === 0 && (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  Você ainda não tem fichas.
-                </p>
-              )}
-              {sheets.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => void onFromSheet(s.sheet)}
-                  className="flex w-full items-center justify-between rounded-lg border border-white/10 px-3 py-2 text-left text-sm text-foreground hover:border-primary/50"
-                >
-                  <span className="truncate">{s.name}</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {s.sheet.className ?? s.sheet.system}
-                  </span>
-                </button>
-              ))}
-            </div>
           </div>
-        )}
+          {!picking ? (
+            <div className="space-y-2">
+              <button type="button" onClick={() => void onBlank()} className={option}>
+                <FilePlus2 className="size-5 text-primary" />
+                <span>
+                  <span className="block text-sm font-semibold text-foreground">Ficha nova</span>
+                  <span className="text-xs text-muted-foreground">
+                    Começa do zero: VD, elemento, atributos, ataques e habilidades.
+                  </span>
+                </span>
+              </button>
+              <button type="button" onClick={() => setPicking(true)} className={option}>
+                <ScrollText className="size-5 text-primary" />
+                <span>
+                  <span className="block text-sm font-semibold text-foreground">
+                    Usar uma ficha minha
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    Copia um personagem ou NPC seu como ameaça (a ficha original fica intacta).
+                  </span>
+                </span>
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (link.trim()) onImport(link.trim());
+                }}
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+              >
+                <Link2 className="ml-1 size-4 shrink-0 text-primary" />
+                <input
+                  className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                  placeholder="Ou cole o link de uma ameaça do C.R.I.S."
+                  value={link}
+                  onChange={(e) => setLink(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  disabled={!!busy}
+                  className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/20"
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : "Importar"}
+                </button>
+              </form>
+            </div>
+          ) : (
+            <div>
+              <button
+                type="button"
+                onClick={() => setPicking(false)}
+                className="mb-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                ← Voltar
+              </button>
+              <div className="max-h-80 space-y-1.5 overflow-y-auto">
+                {isLoading && <Loader2 className="mx-auto my-6 size-5 animate-spin text-primary" />}
+                {!isLoading && sheets.length === 0 && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    Você ainda não tem fichas.
+                  </p>
+                )}
+                {sheets.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => void onFromSheet(s.sheet)}
+                    className="flex w-full items-center justify-between rounded-lg border border-white/10 px-3 py-2 text-left text-sm text-foreground hover:border-primary/50"
+                  >
+                    <span className="truncate">{s.name}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {s.sheet.className ?? s.sheet.system}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </Portal>
   );
 }
