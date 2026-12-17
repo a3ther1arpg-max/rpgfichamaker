@@ -17,8 +17,10 @@ const input =
   "mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-primary/50 focus:outline-none [&>option]:bg-card";
 
 export function missingTable(err: unknown) {
-  const m = (err as { message?: string; code?: string } | null)?.message ?? "";
-  return /campaign|player_code|does not exist|schema cache|PGRST20/i.test(m);
+  const e = err as { message?: string; code?: string } | null;
+  const m = e?.message ?? "";
+  // Só "tabela/função não existe": outros erros (ex.: permissão) aparecem como são
+  return e?.code === "42P01" || e?.code === "PGRST205" || e?.code === "PGRST202" || /does not exist|schema cache/i.test(m);
 }
 
 /** Criar ou editar campanha: nome, sistema, descrição e capa. */

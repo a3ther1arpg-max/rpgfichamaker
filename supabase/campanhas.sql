@@ -67,7 +67,8 @@ returns boolean language sql stable security definer set search_path = public as
 $$;
 
 drop policy if exists "campaign members read" on public.campaigns;
-create policy "campaign members read" on public.campaigns for select to authenticated using (public.is_campaign_member(id, auth.uid()));
+-- owner_id direto na regra: na hora de criar, a função ainda não "vê" a campanha nova
+create policy "campaign members read" on public.campaigns for select to authenticated using (owner_id = auth.uid() or public.is_campaign_member(id, auth.uid()));
 drop policy if exists "campaign owner creates" on public.campaigns;
 create policy "campaign owner creates" on public.campaigns for insert to authenticated with check (owner_id = auth.uid());
 drop policy if exists "campaign owner edits" on public.campaigns;
@@ -76,7 +77,7 @@ drop policy if exists "campaign owner deletes" on public.campaigns;
 create policy "campaign owner deletes" on public.campaigns for delete to authenticated using (owner_id = auth.uid());
 
 drop policy if exists "members read members" on public.campaign_members;
-create policy "members read members" on public.campaign_members for select to authenticated using (public.is_campaign_member(campaign_id, auth.uid()));
+create policy "members read members" on public.campaign_members for select to authenticated using (user_id = auth.uid() or public.is_campaign_member(campaign_id, auth.uid()));
 drop policy if exists "member or gm updates" on public.campaign_members;
 create policy "member or gm updates" on public.campaign_members for update to authenticated
   using (user_id = auth.uid() or public.is_campaign_gm(campaign_id, auth.uid()))

@@ -480,7 +480,7 @@ returns boolean language sql stable security definer set search_path = public as
 $$;
 
 drop policy if exists "campaign members read" on public.campaigns;
-create policy "campaign members read" on public.campaigns for select to authenticated using (public.is_campaign_member(id, auth.uid()));
+create policy "campaign members read" on public.campaigns for select to authenticated using (owner_id = auth.uid() or public.is_campaign_member(id, auth.uid()));
 drop policy if exists "campaign owner creates" on public.campaigns;
 create policy "campaign owner creates" on public.campaigns for insert to authenticated with check (owner_id = auth.uid());
 drop policy if exists "campaign owner edits" on public.campaigns;
