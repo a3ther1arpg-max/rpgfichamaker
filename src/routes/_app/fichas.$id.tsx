@@ -27,7 +27,14 @@ export const Route = createFileRoute("/_app/fichas/$id")({
     const { data } = await supabase.from("characters").select("id, user_id, data, public_token").eq("id", params.id).maybeSingle();
     if (!data) throw notFound();
     const { data: auth } = await supabase.auth.getSession();
-    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token, readOnly: data.user_id !== auth.session?.user.id };
+    const uid = auth.session?.user.id;
+    let readOnly = data.user_id !== uid;
+    // Mestre de uma campanha em que a ficha está vinculada também pode editar
+    if (readOnly && uid) {
+      const { data: gm } = await supabase.rpc("campaign_character_access", { _character: data.id, _uid: uid, _edit: true });
+      if (gm) readOnly = false;
+    }
+    return { id: data.id, sheet: normalizeSheet(data.data), publicToken: data.public_token, readOnly };
   },
   component: SheetRoute,
 });

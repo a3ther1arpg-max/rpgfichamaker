@@ -2,7 +2,7 @@ import { createFileRoute, Link, Outlet, useNavigate, useParams } from "@tanstack
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BookOpen, Dices, ScrollText, Swords, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
+import { BookOpen, Crown, Dices, ScrollText, Skull, Swords, LogOut, MessageSquarePlus, Menu, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Logo } from "@/components/Logo";
 import { ThreadList } from "@/components/ThreadList";
@@ -102,6 +102,12 @@ function Sidebar({ onNavigate, email }: { onNavigate: () => void; email: string 
         </Link>
         <Link to="/fichas" onClick={onNavigate} className={navItem} activeProps={navActive}>
           <ScrollText className="size-4" /> Fichas
+        </Link>
+        <Link to="/campanhas" onClick={onNavigate} className={navItem} activeProps={navActive}>
+          <Crown className="size-4" /> Campanhas
+        </Link>
+        <Link to="/ameacas" onClick={onNavigate} className={navItem} activeProps={navActive}>
+          <Skull className="size-4" /> Ameaças
         </Link>
         <Link to="/combates" onClick={onNavigate} className={navItem} activeProps={navActive}>
           <Swords className="size-4" /> Combates

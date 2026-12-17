@@ -334,21 +334,105 @@ export type Database = {
           },
         ]
       }
+      campaigns: {
+        Row: {
+          cover_url: string | null
+          created_at: string
+          description: string | null
+          id: string
+          invite_code: string | null
+          name: string
+          owner_id: string
+          system: string
+          updated_at: string
+        }
+        Insert: {
+          cover_url?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          invite_code?: string | null
+          name: string
+          owner_id?: string
+          system?: string
+          updated_at?: string
+        }
+        Update: {
+          cover_url?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          invite_code?: string | null
+          name?: string
+          owner_id?: string
+          system?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      campaign_members: {
+        Row: {
+          campaign_id: string
+          character_id: string | null
+          display_name: string | null
+          joined_at: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          campaign_id: string
+          character_id?: string | null
+          display_name?: string | null
+          joined_at?: string
+          role?: string
+          user_id: string
+        }
+        Update: {
+          campaign_id?: string
+          character_id?: string | null
+          display_name?: string | null
+          joined_at?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      campaign_shield: {
+        Row: {
+          campaign_id: string
+          data: Json
+          updated_at: string
+        }
+        Insert: {
+          campaign_id: string
+          data?: Json
+          updated_at?: string
+        }
+        Update: {
+          campaign_id?: string
+          data?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
           display_name: string | null
           id: string
+          player_code: string | null
         }
         Insert: {
           created_at?: string
           display_name?: string | null
           id: string
+          player_code?: string | null
         }
         Update: {
           created_at?: string
           display_name?: string | null
           id?: string
+          player_code?: string | null
         }
         Relationships: []
       }
@@ -414,6 +498,22 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      join_campaign: {
+        Args: { _code: string }
+        Returns: string
+      }
+      invite_player: {
+        Args: { _campaign: string; _player_code: string }
+        Returns: string
+      }
+      campaign_character_access: {
+        Args: { _character: string; _uid: string; _edit: boolean }
+        Returns: boolean
+      }
+      my_player_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       search_chunks_text: {
         Args: { q: string; p_user_id: string; match_count: number }
         Returns: { document_id: string; title: string; page: number | null; content: string; rank: number }[]

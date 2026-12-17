@@ -246,24 +246,48 @@ function AttributeDiagram({
   );
 }
 
-/** Barra de recurso com setas (−5, −1, +1, +5) e valores editáveis. */
+type Pool = { current: number; max: number; temp?: number | undefined };
+
+/**
+ * Barra de recurso com setas (−5, −1, +1, +5) e valores editáveis.
+ * Vida temporária aparece listrada depois da vida normal e é gasta primeiro.
+ */
 function ResourceBar({
   title,
   pool,
   bonus = 0,
   color,
+  expected,
+  allowTemp,
   onChange,
 }: {
   title: string;
-  pool: { current: number; max: number };
+  pool: Pool;
   bonus?: number;
   color: string;
-  onChange: (p: { current: number; max: number }) => void;
+  expected?: number | null | undefined;
+  allowTemp?: boolean;
+  onChange: (p: Pool) => void;
 }) {
+  const [tempInput, setTempInput] = useState<string | null>(null);
   const max = pool.max + bonus;
-  const pct = max > 0 ? Math.max(0, Math.min(100, (pool.current / max) * 100)) : 0;
-  const bump = (d: number) =>
+  const temp = Math.max(0, pool.temp ?? 0);
+  const total = max + temp;
+  const pct = total > 0 ? Math.max(0, Math.min(100, (pool.current / total) * 100)) : 0;
+  const tempPct = total > 0 ? Math.min(100 - pct, (temp / total) * 100) : 0;
+  const bump = (d: number) => {
+    if (d < 0 && temp > 0) {
+      const fromTemp = Math.min(temp, -d);
+      const rest = -d - fromTemp;
+      onChange({
+        ...pool,
+        temp: temp - fromTemp || undefined,
+        current: Math.max(0, pool.current - rest),
+      });
+      return;
+    }
     onChange({ ...pool, current: Math.max(0, Math.min(max, pool.current + d)) });
+  };
   const btn =
     "flex size-7 items-center justify-center rounded-md text-foreground/80 transition-colors hover:bg-white/10 hover:text-foreground";
   return (
@@ -275,12 +299,83 @@ function ResourceBar({
             {signed(bonus)} auto
           </span>
         )}
+        {temp > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...pool, temp: undefined })}
+            className="rounded bg-white/10 px-1 text-[9px] normal-case tracking-normal text-foreground hover:bg-white/20"
+            title="Remover vida temporária"
+          >
+            +{temp} temp ×
+          </button>
+        )}
+        {expected != null && expected !== pool.max && (
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...pool,
+                max: expected,
+                current: pool.current >= pool.max ? expected : Math.min(pool.current, expected),
+              })
+            }
+            className="rounded bg-amber-400/15 px-1 text-[9px] normal-case tracking-normal text-amber-200 hover:bg-amber-400/25"
+            title="Usar o valor das regras para a classe e o NEX"
+          >
+            regras: {expected}
+          </button>
+        )}
+        {allowTemp &&
+          (tempInput === null ? (
+            <button
+              type="button"
+              onClick={() => setTempInput("")}
+              className="rounded px-1 text-[9px] normal-case tracking-normal text-muted-foreground hover:text-foreground"
+              title="Adicionar vida temporária"
+            >
+              + temporária
+            </button>
+          ) : (
+            <form
+              className="flex items-center gap-1 normal-case tracking-normal"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const n = Number(tempInput) || 0;
+                if (n > 0) onChange({ ...pool, temp: temp + n });
+                setTempInput(null);
+              }}
+            >
+              <input
+                autoFocus
+                inputMode="numeric"
+                className="w-12 rounded border border-white/15 bg-black/50 px-1 text-[10px] text-foreground focus:outline-none"
+                value={tempInput}
+                onChange={(e) => setTempInput(e.target.value.replace(/\D/g, ""))}
+                onBlur={() => setTimeout(() => setTempInput(null), 150)}
+                placeholder="PV"
+              />
+              <button type="submit" className="text-[10px] text-primary">
+                ok
+              </button>
+            </form>
+          ))}
       </div>
       <div className="relative flex h-9 items-center overflow-hidden rounded-lg border border-white/10 bg-black/40">
         <div
           className="absolute inset-y-0 left-0 transition-[width] duration-500 ease-out"
           style={{ width: `${pct}%`, background: color }}
         />
+        {tempPct > 0 && (
+          <div
+            className="absolute inset-y-0 transition-all duration-500 ease-out"
+            style={{
+              left: `${pct}%`,
+              width: `${tempPct}%`,
+              background: `repeating-linear-gradient(90deg, oklch(0.6 0.2 22 / 0.95) 0 5px, transparent 5px 8px)`,
+              boxShadow: "inset 0 0 10px oklch(0.6 0.2 22 / 0.4)",
+            }}
+          />
+        )}
         <div className="absolute inset-y-0 left-0 w-full bg-[linear-gradient(90deg,transparent,oklch(1_0_0/0.06),transparent)] bg-[length:200%_100%] animate-[shimmer_3s_linear_infinite]" />
         <div className="relative z-10 flex w-full items-center justify-between px-1">
           <div className="flex">
@@ -317,6 +412,7 @@ function ResourceBar({
               value={max}
               onChange={(e) => onChange({ ...pool, max: Number(e.target.value) - bonus })}
             />
+            {temp > 0 && <span className="text-xs text-white/80">+{temp}</span>}
           </div>
           <div className="flex">
             <button
@@ -539,6 +635,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const [newIndex, setNewIndex] = useState<{ key: string; i: number } | null>(null);
   const eff = useMemo(() => computeEffective(s), [s]);
   const d = useMemo(() => derivedStats({ ...s, attributes: eff.attributes }), [s, eff]);
+  /** valores das regras com os atributos digitados (sem bônus de itens), para PV/PE/SAN */
+  const dBase = useMemo(() => derivedStats(s), [s]);
   const rows = useMemo(() => skillRows(s.skills, eff), [s.skills, eff]);
   const automation = s.automation !== false;
   const PRE = eff.attributes["PRE"] ?? 0;
@@ -556,8 +654,30 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
   /** Atualiza e, com automação ligada, completa poderes de classe/trilha/origem do NEX atual. */
   function upd(patch: Partial<Sheet>) {
-    const sync = syncProgression({ ...s, ...patch });
-    set(sync ? { ...patch, ...sync } : patch);
+    const merged = { ...s, ...patch };
+    const sync = syncProgression(merged);
+    const out: Partial<Sheet> = sync ? { ...patch, ...sync } : { ...patch };
+    // PV, PE e SAN acompanham classe, NEX, Vigor e Presença (personagens, com automação ligada)
+    if (automation && s.kind === "character") {
+      const before = derivedStats(s);
+      const after = derivedStats({ ...merged, ...out });
+      const follow = (key: "pv" | "pe" | "san", oldExp: number | null, newExp: number | null) => {
+        const pool = (out[key] as Sheet["pv"] | undefined) ?? s[key];
+        if (!pool || newExp === null || oldExp === newExp) return;
+        const full = pool.current >= pool.max;
+        const diff = newExp - (oldExp ?? pool.max);
+        const max = oldExp !== null && pool.max !== oldExp ? pool.max + diff : newExp;
+        out[key] = {
+          ...pool,
+          max,
+          current: full ? max : Math.max(0, Math.min(max, pool.current + Math.max(0, diff))),
+        };
+      };
+      follow("pv", before.pv, after.pv);
+      follow("pe", before.pe, after.pe);
+      follow("san", before.san, after.san);
+    }
+    set(out);
   }
 
   function updateSkill(name: string, patch: { grade?: string; other?: number; attr?: string }) {
@@ -609,7 +729,10 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       });
       return;
     }
-    set({ pe: { ...pe, current: Math.max(0, pe.current - cost) } });
+    const idx = s.rituals.indexOf(r);
+    const patch: Partial<Sheet> = { pe: { ...pe, current: Math.max(0, pe.current - cost) } };
+    if (r.mods?.length && idx >= 0 && r.active !== true)
+      patch.rituals = s.rituals.map((x, j) => (j === idx ? { ...x, active: true } : x));
     const vName =
       version === "discente" ? " (Discente)" : version === "verdadeiro" ? " (Verdadeiro)" : "";
     const dmg =
@@ -618,6 +741,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(r.description ?? "")?.[1];
     const condition = (version && r[version]?.text) || r.condition;
     const head = `${r.name}${vName} — −${cost} PE · DT ${ritualDC}${r.resistance ? ` (${r.resistance})` : ""}`;
+    if (r.grantsTemp && dmg) {
+      const res = rollExpression(dmg.replace(/\s+/g, ""), `${head} → vida temporária`);
+      if (res.total !== null) patch.pv = { ...s.pv, temp: (s.pv.temp ?? 0) + res.total };
+      set(patch);
+      show(res);
+      return;
+    }
+    set(patch);
     show(
       dmg
         ? rollExpression(dmg.replace(/\s+/g, ""), head)
@@ -744,6 +875,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       element: r.elements[0] ?? "Medo",
       cost: `${RITUAL_COST[r.circle]} PE`,
       execution: r.execution,
+      ...(/consumir manancial/i.test(r.name) ? { grantsTemp: true } : {}),
+      ...(/arma atroz/i.test(r.name)
+        ? {
+            mods: [
+              { target: "attack" as const, value: 2 },
+              { target: "critMargin" as const, value: 1 },
+            ],
+          }
+        : {}),
       description: r.summary,
       ...(r.range ? { range: r.range } : {}),
       ...(r.target ? { target: r.target } : {}),
@@ -860,6 +1000,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           <option key={t.name} value={t.name} />
         ))}
       </datalist>
+      <datalist id="op-creature-types">
+        {["Criatura", "Pessoa", "Animal", "Objeto"].map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+      <datalist id="op-sizes">
+        {["Minúsculo", "Pequeno", "Médio", "Grande", "Enorme", "Colossal"].map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
       <datalist id="op-patents">
         {PATENTS.map((p) => (
           <option key={p.name} value={p.name} />
@@ -911,9 +1061,58 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           </div>
         </div>
 
+        {s.kind === "creature" && (
+          <div
+            className="animate-rise space-y-3 rounded-xl border p-3"
+            style={elementCardStyle(s.element) ?? { borderColor: "oklch(1 0 0 / 0.1)" }}
+          >
+            <div className="grid grid-cols-3 gap-3">
+              <TextField
+                l="VD"
+                type="number"
+                value={s.vd}
+                onChange={(v) => set({ vd: v === "" ? undefined : Number(v) })}
+              />
+              <TextField
+                l="Tipo"
+                list="op-creature-types"
+                value={s.creatureType}
+                onChange={(v) => set({ creatureType: v || undefined })}
+              />
+              <TextField
+                l="Tamanho"
+                list="op-sizes"
+                value={s.size}
+                onChange={(v) => set({ size: v || undefined })}
+              />
+            </div>
+            <div>
+              <span className={label}>Elemento</span>
+              <div className="mt-1">
+                <ElementSelect value={asElement(s.element)} onChange={(v) => set({ element: v })} />
+              </div>
+            </div>
+            <TextField
+              l="Resistências, imunidades e vulnerabilidades"
+              value={s.resistances}
+              onChange={(v) => set({ resistances: v || undefined })}
+            />
+            {s.sourceUrl && (
+              <a
+                href={s.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[11px] text-primary hover:underline"
+              >
+                Ver a original
+              </a>
+            )}
+          </div>
+        )}
+
         <AttributeDiagram
           s={s}
-          set={set}
+          set={upd}
           eff={eff}
           onRoll={(k) => show(rollOrdemTest(k, eff.attributes[k] ?? 0, 0))}
         />
@@ -927,11 +1126,18 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             >
               {OP_NEX_VALUES.map((n) => (
                 <option key={n} value={n} className="bg-card">
-                  {n}%
+                  {s.useLevel ? `Nível ${nexLevel(n)}` : `${n}%`}
                 </option>
               ))}
             </select>
-            <div className={label}>NEX</div>
+            <button
+              type="button"
+              onClick={() => set({ useLevel: s.useLevel ? undefined : true })}
+              className={`${label} hover:text-primary`}
+              title="Alternar entre NEX e Nível (1 a 20)"
+            >
+              {s.useLevel ? `Nível · NEX ${s.level}%` : `NEX · Nv ${nexLevel(s.level)}`}
+            </button>
           </div>
           <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
             <div className="font-display text-lg font-bold text-foreground">{peTurn || "—"}</div>
@@ -955,6 +1161,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             title="Vida"
             pool={s.pv}
             bonus={eff.get("pvMax")}
+            allowTemp
+            expected={s.kind === "character" ? dBase.pv : null}
             color="linear-gradient(90deg, oklch(0.42 0.17 22), oklch(0.56 0.2 22))"
             onChange={(pv) => set({ pv })}
           />
@@ -962,6 +1170,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             title="Sanidade"
             pool={san}
             bonus={eff.get("sanMax")}
+            expected={s.kind === "character" ? dBase.san : null}
             color="linear-gradient(90deg, oklch(0.32 0.12 300), oklch(0.45 0.16 300))"
             onChange={(v) => set({ san: v })}
           />
@@ -969,6 +1178,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             title="Esforço"
             pool={pe}
             bonus={eff.get("peMax")}
+            allowTemp
+            expected={s.kind === "character" ? dBase.pe : null}
             color="linear-gradient(90deg, oklch(0.5 0.13 60), oklch(0.66 0.15 65))"
             onChange={(v) => set({ pe: v })}
           />
@@ -1428,6 +1639,25 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                                 value={a.description}
                                 onChange={(v) => patchItem("abilities", i, { description: v })}
                               />
+                              <TextField
+                                l="Usos (máximo por cena/dia; vazio = ilimitado)"
+                                type="number"
+                                value={a.uses?.max}
+                                onChange={(v) =>
+                                  patchItem("abilities", i, {
+                                    uses:
+                                      Number(v) > 0
+                                        ? {
+                                            max: Number(v),
+                                            current: Math.min(
+                                              a.uses?.current ?? Number(v),
+                                              Number(v),
+                                            ),
+                                          }
+                                        : undefined,
+                                  })
+                                }
+                              />
                               <ModsEditor
                                 mods={a.mods}
                                 onChange={(m) =>
@@ -1450,6 +1680,44 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             )}
                             <Prose text={a.description} />
                             <ModChips mods={a.mods} dim={a.active === false || !automation} />
+                            {a.uses && (
+                              <div className="flex items-center gap-2 text-xs">
+                                <span className={label}>Usos</span>
+                                <span className="flex gap-1">
+                                  {Array.from({ length: Math.min(a.uses.max, 12) }, (_, k) => (
+                                    <button
+                                      key={k}
+                                      type="button"
+                                      aria-label={`Uso ${k + 1}`}
+                                      onClick={() =>
+                                        patchItem("abilities", i, {
+                                          uses: {
+                                            ...a.uses!,
+                                            current: k < a.uses!.current ? k : k + 1,
+                                          },
+                                        })
+                                      }
+                                      className={`size-3.5 rounded-full border transition-colors ${k < a.uses!.current ? "border-primary bg-primary shadow-[0_0_6px_oklch(0.56_0.2_22)]" : "border-white/20 bg-transparent"}`}
+                                    />
+                                  ))}
+                                </span>
+                                <span className="text-muted-foreground">
+                                  {a.uses.current}/{a.uses.max}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    patchItem("abilities", i, {
+                                      uses: { ...a.uses!, current: a.uses!.max },
+                                    })
+                                  }
+                                  className="text-muted-foreground hover:text-foreground"
+                                  title="Recarregar usos"
+                                >
+                                  <RotateCcw className="size-3" />
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </ExpandCard>
                       ) : null,
@@ -1501,6 +1769,17 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                       r.damage,
                     ]}
                     defaultOpen={newIndex?.key === "rituals" && newIndex.i === i}
+                    headerRight={
+                      r.mods?.length ? (
+                        <Toggle
+                          on={r.active === true}
+                          label={`${r.name} ativo`}
+                          onChange={(v) =>
+                            patchItem("rituals", i, { active: v ? true : undefined })
+                          }
+                        />
+                      ) : undefined
+                    }
                     onRemove={() => removeItem("rituals", i)}
                     actions={
                       <>
@@ -1615,6 +1894,27 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                           value={r.description}
                           onChange={(v) => patchItem("rituals", i, { description: v })}
                         />
+                        <label className="flex items-center gap-2 text-xs text-foreground">
+                          <input
+                            type="checkbox"
+                            className="accent-[oklch(0.56_0.2_22)]"
+                            checked={!!r.grantsTemp}
+                            onChange={(e) =>
+                              patchItem("rituals", i, { grantsTemp: e.target.checked || undefined })
+                            }
+                          />
+                          O resultado dos dados vira vida temporária de quem conjura
+                        </label>
+                        <ModsEditor
+                          mods={r.mods}
+                          onChange={(m) =>
+                            patchItem("rituals", i, { mods: m.length ? m : undefined })
+                          }
+                        />
+                        <p className="-mt-1 text-[10px] text-muted-foreground">
+                          As modificações valem enquanto o ritual estiver ativo (liga sozinho ao
+                          conjurar; desligue quando acabar).
+                        </p>
                         {(["discente", "verdadeiro"] as const).map((vk) => {
                           const v = r[vk];
                           const nameV = vk === "discente" ? "Discente" : "Verdadeiro";

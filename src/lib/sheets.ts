@@ -21,6 +21,8 @@ export type Named = {
   active?: boolean;
   /** de onde veio (ex.: "Trilha: Aniquilador") — usado para não duplicar automações */
   source?: string;
+  /** usos limitados (ex.: 1 por cena) */
+  uses?: { current: number; max: number };
 };
 /** bonus = total do teste; other = bônus extras (usado na ficha de T20 para recalcular o total). */
 export type Skill = {
@@ -53,6 +55,8 @@ export type Ritual = Omit<Named, "element"> & {
   condition?: string;
   discente?: RitualVersion;
   verdadeiro?: RitualVersion;
+  /** o resultado dos dados vira vida temporária de quem conjura */
+  grantsTemp?: boolean;
 };
 export type Item = {
   name: string;
@@ -83,8 +87,9 @@ export type Sheet = {
   deity?: string | undefined;
   patent?: string | undefined; // patente (Ordem)
   attributes: Record<string, number>;
-  pv: { current: number; max: number };
-  pe?: { current: number; max: number } | undefined; // Ordem
+  /** temp = vida temporária (gasta antes da normal) */
+  pv: { current: number; max: number; temp?: number | undefined };
+  pe?: { current: number; max: number; temp?: number | undefined } | undefined; // Ordem
   san?: { current: number; max: number } | undefined; // Ordem
   pm?: { current: number; max: number } | undefined; // T20
   defense: number;
@@ -111,6 +116,17 @@ export type Sheet = {
   automation?: boolean | undefined;
   /** limite de espaços definido à mão (senão, calculado pela Força) */
   spacesLimit?: number | undefined;
+  /** mostra o progresso como Nível (1-20) em vez de NEX (Ordem) */
+  useLevel?: boolean | undefined;
+  // Ameaças (kind = creature)
+  vd?: number | undefined;
+  creatureType?: string | undefined;
+  /** elemento principal da ameaça */
+  element?: string | undefined;
+  secondaryElements?: string[] | undefined;
+  resistances?: string | undefined;
+  /** link de origem (ex.: C.R.I.S.) */
+  sourceUrl?: string | undefined;
 };
 
 export type DiaryEntry = { title: string; text?: string; date?: string };

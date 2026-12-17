@@ -7,7 +7,7 @@ import { MOD_TARGETS, type Element, type Modifier, type ModTarget } from "./type
 
 export const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-export type ModSource = { name: string; kind: "poder" | "item"; mod: Modifier; amount: number };
+export type ModSource = { name: string; kind: "poder" | "item" | "ritual"; mod: Modifier; amount: number };
 
 export type Effective = {
   /** soma por alvo ("defense", "skill:Luta", "attr:AGI"...) */
@@ -52,6 +52,8 @@ export function computeEffective(s: Sheet): Effective {
   if (on) {
     for (const a of s.abilities) if (a.active !== false) add(a.name, "poder", a.mods);
     for (const it of s.inventory) if (it.equipped !== false) add(it.name, "item", it.mods);
+    // Rituais só contam enquanto estão ativos (ligados ao conjurar ou à mão)
+    for (const r of s.rituals) if (r.active === true) add(r.name, "ritual", r.mods);
   }
   const totals: Record<string, number> = {};
   for (const src of sources) totals[src.mod.target] = (totals[src.mod.target] ?? 0) + src.amount;

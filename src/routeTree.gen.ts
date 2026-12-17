@@ -14,11 +14,14 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as AppAmeacasRouteImport } from './routes/_app/ameacas'
 import { Route as AppBibliotecaRouteImport } from './routes/_app/biblioteca'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiCombatRouteImport } from './routes/api/combat'
 import { Route as FichaTokenRouteImport } from './routes/ficha.$token'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
+import { Route as AppCampanhasIndexRouteImport } from './routes/_app/campanhas.index'
+import { Route as AppCampanhasIdRouteImport } from './routes/_app/campanhas.$id'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat.index'
 import { Route as AppChatThreadIdRouteImport } from './routes/_app/chat.$threadId'
 import { Route as AppCombatesIndexRouteImport } from './routes/_app/combates.index'
@@ -26,6 +29,7 @@ import { Route as AppCombatesIdRouteImport } from './routes/_app/combates.$id'
 import { Route as AppFichasIndexRouteImport } from './routes/_app/fichas.index'
 import { Route as AppFichasIdRouteImport } from './routes/_app/fichas.$id'
 import { Route as ApiPublicEmbedQueueRouteImport } from './routes/api/public/embed-queue'
+import { Route as AppCampanhasEntrarCodeRouteImport } from './routes/_app/campanhas.entrar.$code'
 import { Route as AppCombatesEntrarCodeRouteImport } from './routes/_app/combates.entrar.$code'
 
 const IndexRoute = IndexRouteImport.update({
@@ -53,6 +57,11 @@ const Char91DotwellKnownChar93OauthProtectedResourceRoute =
     path: '/.well-known/oauth-protected-resource',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AppAmeacasRoute = AppAmeacasRouteImport.update({
+  id: '/ameacas',
+  path: '/ameacas',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppBibliotecaRoute = AppBibliotecaRouteImport.update({
   id: '/biblioteca',
   path: '/biblioteca',
@@ -77,6 +86,16 @@ const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   id: '/.lovable/oauth/consent',
   path: '/.lovable/oauth/consent',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppCampanhasIndexRoute = AppCampanhasIndexRouteImport.update({
+  id: '/campanhas/',
+  path: '/campanhas/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampanhasIdRoute = AppCampanhasIdRouteImport.update({
+  id: '/campanhas/$id',
+  path: '/campanhas/$id',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppChatIndexRoute = AppChatIndexRouteImport.update({
   id: '/chat/',
@@ -113,6 +132,11 @@ const ApiPublicEmbedQueueRoute = ApiPublicEmbedQueueRouteImport.update({
   path: '/api/public/embed-queue',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppCampanhasEntrarCodeRoute = AppCampanhasEntrarCodeRouteImport.update({
+  id: '/campanhas/entrar/$code',
+  path: '/campanhas/entrar/$code',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCombatesEntrarCodeRoute = AppCombatesEntrarCodeRouteImport.update({
   id: '/combates/entrar/$code',
   path: '/combates/entrar/$code',
@@ -124,18 +148,22 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/mcp': typeof McpRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/ameacas': typeof AppAmeacasRoute
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/campanhas/$id': typeof AppCampanhasIdRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
+  '/campanhas/': typeof AppCampanhasIndexRoute
   '/chat/': typeof AppChatIndexRoute
   '/combates/': typeof AppCombatesIndexRoute
   '/fichas/': typeof AppFichasIndexRoute
+  '/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRoutesByTo {
@@ -143,18 +171,22 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/mcp': typeof McpRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/ameacas': typeof AppAmeacasRoute
   '/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/campanhas/$id': typeof AppCampanhasIdRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
   '/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
+  '/campanhas': typeof AppCampanhasIndexRoute
   '/chat': typeof AppChatIndexRoute
   '/combates': typeof AppCombatesIndexRoute
   '/fichas': typeof AppFichasIndexRoute
+  '/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRoutesById {
@@ -164,18 +196,22 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/mcp': typeof McpRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/_app/ameacas': typeof AppAmeacasRoute
   '/_app/biblioteca': typeof AppBibliotecaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/_app/campanhas/$id': typeof AppCampanhasIdRoute
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
   '/_app/combates/$id': typeof AppCombatesIdRoute
   '/_app/fichas/$id': typeof AppFichasIdRoute
   '/api/public/embed-queue': typeof ApiPublicEmbedQueueRoute
+  '/_app/campanhas/': typeof AppCampanhasIndexRoute
   '/_app/chat/': typeof AppChatIndexRoute
   '/_app/combates/': typeof AppCombatesIndexRoute
   '/_app/fichas/': typeof AppFichasIndexRoute
+  '/_app/campanhas/entrar/$code': typeof AppCampanhasEntrarCodeRoute
   '/_app/combates/entrar/$code': typeof AppCombatesEntrarCodeRoute
 }
 export interface FileRouteTypes {
@@ -185,18 +221,22 @@ export interface FileRouteTypes {
     | '/auth'
     | '/mcp'
     | '/.well-known/oauth-protected-resource'
+    | '/ameacas'
     | '/biblioteca'
     | '/api/chat'
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/campanhas/$id'
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
     | '/api/public/embed-queue'
+    | '/campanhas/'
     | '/chat/'
     | '/combates/'
     | '/fichas/'
+    | '/campanhas/entrar/$code'
     | '/combates/entrar/$code'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -204,18 +244,22 @@ export interface FileRouteTypes {
     | '/auth'
     | '/mcp'
     | '/.well-known/oauth-protected-resource'
+    | '/ameacas'
     | '/biblioteca'
     | '/api/chat'
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/campanhas/$id'
     | '/chat/$threadId'
     | '/combates/$id'
     | '/fichas/$id'
     | '/api/public/embed-queue'
+    | '/campanhas'
     | '/chat'
     | '/combates'
     | '/fichas'
+    | '/campanhas/entrar/$code'
     | '/combates/entrar/$code'
   id:
     | '__root__'
@@ -224,18 +268,22 @@ export interface FileRouteTypes {
     | '/auth'
     | '/mcp'
     | '/.well-known/oauth-protected-resource'
+    | '/_app/ameacas'
     | '/_app/biblioteca'
     | '/api/chat'
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/_app/campanhas/$id'
     | '/_app/chat/$threadId'
     | '/_app/combates/$id'
     | '/_app/fichas/$id'
     | '/api/public/embed-queue'
+    | '/_app/campanhas/'
     | '/_app/chat/'
     | '/_app/combates/'
     | '/_app/fichas/'
+    | '/_app/campanhas/entrar/$code'
     | '/_app/combates/entrar/$code'
   fileRoutesById: FileRoutesById
 }
@@ -289,6 +337,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/ameacas': {
+      id: '/_app/ameacas'
+      path: '/ameacas'
+      fullPath: '/ameacas'
+      preLoaderRoute: typeof AppAmeacasRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/biblioteca': {
       id: '/_app/biblioteca'
       path: '/biblioteca'
@@ -323,6 +378,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/.lovable/oauth/consent'
       preLoaderRoute: typeof DotlovableOauthConsentRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/campanhas/': {
+      id: '/_app/campanhas/'
+      path: '/campanhas'
+      fullPath: '/campanhas/'
+      preLoaderRoute: typeof AppCampanhasIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/campanhas/$id': {
+      id: '/_app/campanhas/$id'
+      path: '/campanhas/$id'
+      fullPath: '/campanhas/$id'
+      preLoaderRoute: typeof AppCampanhasIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/chat/': {
       id: '/_app/chat/'
@@ -373,6 +442,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicEmbedQueueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/campanhas/entrar/$code': {
+      id: '/_app/campanhas/entrar/$code'
+      path: '/campanhas/entrar/$code'
+      fullPath: '/campanhas/entrar/$code'
+      preLoaderRoute: typeof AppCampanhasEntrarCodeRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/combates/entrar/$code': {
       id: '/_app/combates/entrar/$code'
       path: '/combates/entrar/$code'
@@ -384,24 +460,32 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAmeacasRoute: typeof AppAmeacasRoute
   AppBibliotecaRoute: typeof AppBibliotecaRoute
+  AppCampanhasIdRoute: typeof AppCampanhasIdRoute
   AppChatThreadIdRoute: typeof AppChatThreadIdRoute
   AppCombatesIdRoute: typeof AppCombatesIdRoute
   AppFichasIdRoute: typeof AppFichasIdRoute
+  AppCampanhasIndexRoute: typeof AppCampanhasIndexRoute
   AppChatIndexRoute: typeof AppChatIndexRoute
   AppCombatesIndexRoute: typeof AppCombatesIndexRoute
   AppFichasIndexRoute: typeof AppFichasIndexRoute
+  AppCampanhasEntrarCodeRoute: typeof AppCampanhasEntrarCodeRoute
   AppCombatesEntrarCodeRoute: typeof AppCombatesEntrarCodeRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAmeacasRoute: AppAmeacasRoute,
   AppBibliotecaRoute: AppBibliotecaRoute,
+  AppCampanhasIdRoute: AppCampanhasIdRoute,
   AppChatThreadIdRoute: AppChatThreadIdRoute,
   AppCombatesIdRoute: AppCombatesIdRoute,
   AppFichasIdRoute: AppFichasIdRoute,
+  AppCampanhasIndexRoute: AppCampanhasIndexRoute,
   AppChatIndexRoute: AppChatIndexRoute,
   AppCombatesIndexRoute: AppCombatesIndexRoute,
   AppFichasIndexRoute: AppFichasIndexRoute,
+  AppCampanhasEntrarCodeRoute: AppCampanhasEntrarCodeRoute,
   AppCombatesEntrarCodeRoute: AppCombatesEntrarCodeRoute,
 }
 

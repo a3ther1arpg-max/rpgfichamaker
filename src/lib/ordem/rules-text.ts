@@ -41,7 +41,9 @@ REGRAS DE CRIAÇÃO — ORDEM PARANORMAL (livro básico; use estes números, nã
 - Treinado +5, Veterano +10 (NEX 35%), Expert +15 (NEX 70%). Grau de Treinamento em NEX 35% e 70%: Combatente 2+INT perícias, Especialista 5+INT, Ocultista 3+INT (as do Ocultista: confira no livro).
 - Trilha escolhida em NEX 10%; poderes da trilha em 10%, 40%, 65% e 99%. Poder de classe em 15%, 30%, 45%, 60%, 75%, 90%. Versatilidade em 50%.
 - Limite de PE por turno = NEX/5 (5% = 1). DT de rituais = 10 + limite de PE + Presença. Defesa = 10 + AGI (+ proteções).
-- Carga: 5 espaços por ponto de Força (Força 0 = 2).
+- Carga: 5 espaços por ponto de Força (Força 0 = 2); acima disso fica sobrecarregado (–5 em perícias com penalidade de carga, –3m de deslocamento); nunca passe do dobro.
+- Patentes e itens por categoria (I/II/III/IV): Recruta 2/0/0/0 (crédito baixo), Operador 3/1/0/0 (médio), Agente especial 3/2/1/0 (médio), Oficial de operações 3/3/2/1 (alto), Agente de elite 3/3/3/2 (ilimitado). Itens de categoria 0 não contam. Na criação o agente é Recruta, salvo indicação do mestre.
+- Proteção leve +5 Defesa (cat. I, 2 espaços), pesada +10 (cat. II, 5 espaços), escudo +2 (cat. I, 2 espaços).
 - Origens: ${origins}.
 - Trilhas por classe:
 ${trails}
