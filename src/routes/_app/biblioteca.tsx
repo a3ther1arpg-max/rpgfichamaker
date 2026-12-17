@@ -9,6 +9,7 @@ import {
   Globe,
   Loader2,
   Lock,
+  MoreVertical,
   RotateCw,
   Send,
   Trash2,
@@ -23,6 +24,13 @@ import {
   getDocumentUrl,
 } from "@/lib/public-docs.functions";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { detectBook } from "@/lib/detect-book";
 import {
   ingestPdf,
@@ -458,14 +466,37 @@ function BibliotecaPage() {
               </button>
             )}
             {mineDoc && !active && (
-              <button
-                onClick={() => remove(doc.id)}
-                className="rounded-md p-1.5 text-muted-foreground hover:bg-white/5 hover:text-destructive"
-                aria-label="Excluir documento"
-                title="Excluir"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  className="rounded-md p-1.5 text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                  aria-label="Mais opções do livro"
+                  title="Mais opções"
+                >
+                  <MoreVertical className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (
+                        doc.status !== "ready" ||
+                        confirm(
+                          "Reprocessar este livro? Ele será lido e indexado de novo do zero (o arquivo continua salvo).",
+                        )
+                      )
+                        reprocess(doc.id);
+                    }}
+                  >
+                    <RotateCw className="size-3.5" /> Reprocessar
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => void remove(doc.id)}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" /> Excluir
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             <button
               onClick={() => open(doc.id)}
