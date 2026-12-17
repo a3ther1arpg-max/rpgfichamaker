@@ -66,6 +66,7 @@ function toSheet(o: Record<string, unknown>): Sheet {
             : "Destreinado",
     bonus: v.rollBonus ?? 0,
     other: 0,
+    ...(v.rollNumber ? { dice: v.rollNumber } : {}),
   }));
   const actions = (Array.isArray(o["actions"]) ? o["actions"] : []) as {
     name?: string;
@@ -122,7 +123,8 @@ function toSheet(o: Record<string, unknown>): Sheet {
   ]
     .filter(Boolean)
     .join(" · ");
-  const pd = o["presencaPerturbadora"] as { dt?: number; dano?: string; nex?: number } | undefined;
+  const pd = o["presencaPerturbadora"] as
+    { dt?: number; dano?: string; dice?: string; nex?: number } | undefined;
   const img =
     typeof o["sheetPictureURL"] === "string"
       ? o["sheetPictureURL"]
@@ -153,15 +155,21 @@ function toSheet(o: Record<string, unknown>): Sheet {
       ? (o["secondaryElements"] as string[]).map(cap)
       : undefined,
     resistances: resistances || undefined,
-    notes: [
-      pd?.dt
-        ? `Presença perturbadora: DT ${pd.dt}${pd.dano ? `, dano mental ${pd.dano}` : ""}${pd.nex ? `, imune a partir de NEX ${pd.nex}%` : ""}.`
-        : "",
-      strip(o["description"]),
-      `Fonte: C.R.I.S. — ${String(o["collection"] ?? "Ordem Paranormal")}${o["official"] === false ? " (homebrew)" : " (oficial)"}${source?.label ? `, autor: ${source.label}` : ""}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
+    notes: strip(o["description"]) || undefined,
+    presence: pd?.dt
+      ? `DT ${pd.dt}${(pd.dice ?? pd.dano) ? ` - ${pd.dice ?? pd.dano} mental` : ""}${pd.nex ? ` (imune a partir de NEX ${pd.nex}%)` : ""}`
+      : undefined,
+    senses:
+      typeof o["perceptionType"] === "string" && o["perceptionType"]
+        ? String(o["perceptionType"])
+        : undefined,
+    sourceNote: `C.R.I.S. — ${String(o["collection"] ?? "Ordem Paranormal")}${o["official"] === false ? " (homebrew)" : " (oficial)"}${source?.label ? ` · autor: ${source.label}` : ""}`,
+    imageFull:
+      typeof o["fullPictureURL"] === "string" && o["fullPictureURL"]
+        ? String(o["fullPictureURL"]).startsWith("http")
+          ? String(o["fullPictureURL"])
+          : `https://crisordemparanormal.com${o["fullPictureURL"]}`
+        : undefined,
     image: img
       ? img.startsWith("http")
         ? img

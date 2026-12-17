@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -24,6 +24,7 @@ import { crisThreatSheet, listCrisThreats } from "@/lib/threats.functions";
 import { ELEMENT_STYLE, asElement } from "@/lib/ordem/automation";
 import { ELEMENTS, type Element } from "@/lib/ordem/types";
 import { ElementIcon } from "@/components/sheet/OrdemParts";
+import { ThreatView } from "@/components/sheet/ThreatView";
 
 export const Route = createFileRoute("/_app/ameacas")({
   ssr: false,
@@ -117,6 +118,7 @@ function AmeacasPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [viewing, setViewing] = useState<{ slug: string; sheet: Sheet } | null>(null);
   const listCris = useServerFn(listCrisThreats);
   const getCris = useServerFn(crisThreatSheet);
 
@@ -168,6 +170,12 @@ function AmeacasPage() {
     image: c.sheet.image ?? null,
     mine,
   });
+
+  // Se a aba atual sumiu (ex.: apagou a última ameaça sua), volta para o catálogo
+  useEffect(() => {
+    if ((tab === "minhas" && own.length === 0) || (tab === "publicas" && pub.length === 0))
+      setTab("cris");
+  }, [tab, own.length, pub.length]);
 
   const officialTab = tab === "cris" && collection === "Ordem Paranormal";
   const cards: Card[] = useMemo(() => {
@@ -254,7 +262,21 @@ function AmeacasPage() {
   function open(c: Card) {
     if (busy) return;
     if (c.id) navigate({ to: "/fichas/$id", params: { id: c.id } });
-    else if (c.slug) void importCris(c.slug);
+    else if (c.slug) void preview(c.slug);
+  }
+
+  /** Abre a ficha do C.R.I.S. só para ver (nada é salvo). */
+  async function preview(slug: string) {
+    setBusy(slug);
+    setErr(null);
+    try {
+      const { sheet } = await getCris({ data: { ref: slug } });
+      setViewing({ slug, sheet });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function remove(id: string, name: string) {
@@ -268,6 +290,7 @@ function AmeacasPage() {
     ...(own.length ? [{ k: "minhas" as const, l: "Minhas", n: own.length }] : []),
     ...(pub.length ? [{ k: "publicas" as const, l: "Públicas", n: pub.length }] : []),
   ];
+  // Se a aba atual sumiu (ex.: apagou a última ameaça sua), volta para o catálogo
   const filters: Filter[] = [
     "Todos",
     ...ELEMENTS,
@@ -424,7 +447,7 @@ function AmeacasPage() {
                 key={c.key}
                 role="button"
                 tabIndex={0}
-                title={c.id ? "Abrir a ficha" : "Abrir a ficha (cria uma cópia sua, editável)"}
+                title="Abrir a ficha"
                 onClick={() => open(c)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -517,6 +540,51 @@ function AmeacasPage() {
           )}
         </div>
       </div>
+
+      {viewing && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm sm:items-center"
+          onClick={() => setViewing(null)}
+        >
+          <div className="my-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={async () => {
+                  const v = viewing;
+                  setBusy(v.slug);
+                  try {
+                    const id = await create(v.sheet);
+                    if (id) navigate({ to: "/fichas/$id", params: { id } });
+                  } catch (e) {
+                    setErr((e as Error).message);
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/25"
+              >
+                {busy ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Plus className="size-3.5" />
+                )}{" "}
+                Copiar para minhas ameaças
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewing(null)}
+                aria-label="Fechar"
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <ThreatView s={viewing.sheet} />
+          </div>
+        </div>
+      )}
 
       {creating && (
         <CreateThreat

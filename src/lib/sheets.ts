@@ -31,6 +31,8 @@ export type Skill = {
   grade?: string;
   bonus?: number;
   other?: number;
+  /** quantos d20 rolar (ameaças do C.R.I.S.); se faltar, usa o atributo */
+  dice?: number;
 };
 export type Attack = {
   name: string;
@@ -38,6 +40,11 @@ export type Attack = {
   damage?: string;
   critical?: string;
   range?: string;
+  /** espaços e categoria da arma (contam no inventário se ela não estiver lá) */
+  spaces?: number;
+  itemCategory?: number;
+  /** arma natural/poder: não ocupa inventário */
+  natural?: boolean;
 };
 export type RitualVersion = { cost?: number; damage?: string; text?: string; requires?: string };
 export type Ritual = Omit<Named, "element"> & {
@@ -130,6 +137,14 @@ export type Sheet = {
   resistances?: string | undefined;
   /** link de origem (ex.: C.R.I.S.) */
   sourceUrl?: string | undefined;
+  /** presença perturbadora (ex.: "DT 45 - 10d8 mental") */
+  presence?: string | undefined;
+  /** sentidos (ex.: "Percepção às cegas") */
+  senses?: string | undefined;
+  /** crédito da origem (coleção/autor) */
+  sourceNote?: string | undefined;
+  /** imagem grande (descrição) */
+  imageFull?: string | undefined;
 };
 
 export type DiaryEntry = { title: string; text?: string; date?: string };
@@ -324,6 +339,13 @@ export function normalizeSheet(raw: unknown): Sheet {
     sourceUrl:
       typeof o["sourceUrl"] === "string" && /^https?:\/\//.test(o["sourceUrl"])
         ? o["sourceUrl"]
+        : undefined,
+    presence: o["presence"] ? String(o["presence"]) : undefined,
+    senses: o["senses"] ? String(o["senses"]) : undefined,
+    sourceNote: o["sourceNote"] ? String(o["sourceNote"]) : undefined,
+    imageFull:
+      typeof o["imageFull"] === "string" && /^https?:\/\//.test(o["imageFull"])
+        ? o["imageFull"]
         : undefined,
   };
 }

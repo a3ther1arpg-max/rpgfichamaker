@@ -9,6 +9,7 @@ import {
   Copy,
   FileDown,
   Globe,
+  Pencil,
   Plus,
   Save,
   Share2,
@@ -22,6 +23,7 @@ import { SheetView } from "@/components/SheetView";
 import { OrdemSheet } from "@/components/sheet/OrdemSheet";
 import { T20Sheet } from "@/components/sheet/T20Sheet";
 import { ThemePicker } from "@/components/sheet/ThemeParts";
+import { ThreatView } from "@/components/sheet/ThreatView";
 import { sheetTheme, themeStyle } from "@/lib/themes";
 import { toggleSheetShare } from "@/lib/share.functions";
 import {
@@ -73,6 +75,11 @@ export const Route = createFileRoute("/_app/fichas/$id")({
       readOnly,
     };
   },
+  // Sempre busca a ficha salva ao abrir (sem reaproveitar uma cópia antiga em cache)
+  staleTime: 0,
+  gcTime: 0,
+  preloadStaleTime: 0,
+  preloadGcTime: 0,
   component: SheetRoute,
 });
 
@@ -221,6 +228,7 @@ function SheetPage() {
 
   const dirty = useRef(false);
   const readOnly = loaded.readOnly;
+  const [editThreat, setEditThreat] = useState(false);
   const set = (patch: Partial<Sheet>) => {
     // Ficha pública de outra pessoa: dá para mexer (rolar, testar), mas nada é salvo.
     if (!readOnly) dirty.current = true;
@@ -408,6 +416,15 @@ function SheetPage() {
           </div>
         ) : (
           <div className="ml-auto flex gap-2">
+            {s.kind === "creature" && (
+              <button
+                onClick={() => setEditThreat(!editThreat)}
+                className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground hover:border-primary"
+                title={editThreat ? "Ver como ficha compartilhada" : "Editar todos os campos"}
+              >
+                <Pencil className="size-4 text-primary" /> {editThreat ? "Ver ficha" : "Editar"}
+              </button>
+            )}
             <ThemePicker theme={s.theme} dice={s.diceSkin} onChange={(p) => set(p)} />
             <button
               onClick={() => setShareOpen(true)}
@@ -450,7 +467,11 @@ function SheetPage() {
         )}
       </div>
 
-      {isOrdem || s.system === "t20" ? (
+      {s.kind === "creature" && !editThreat ? (
+        <div className="px-4 py-6">
+          <ThreatView s={s} onPv={readOnly ? undefined : (pv) => set({ pv })} />
+        </div>
+      ) : isOrdem || s.system === "t20" ? (
         <div
           className={`mx-auto w-full space-y-4 px-4 py-6 ${isOrdem ? "max-w-[1500px]" : "max-w-[1280px]"}`}
         >

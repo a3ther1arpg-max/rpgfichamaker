@@ -52,6 +52,7 @@ const targetLabel = (t: ModTarget) =>
 import {
   ELEMENT_STYLE,
   asElement,
+  combatWeapons,
   computeEffective,
   fold,
   syncProgression,
@@ -59,6 +60,7 @@ import {
 } from "@/lib/ordem/automation";
 import {
   CompendiumPicker,
+  DesconjuracaoMark,
   ElementChip,
   ElementIcon,
   ElementSelect,
@@ -554,8 +556,8 @@ export function TextField({
       <span className={label}>{l}</span>
       {area ? (
         <textarea
-          rows={4}
-          className={`${field} resize-y leading-relaxed`}
+          rows={3}
+          className={`${field} max-h-[60vh] min-h-20 resize-y leading-relaxed [field-sizing:content]`}
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -567,6 +569,71 @@ export function TextField({
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value)}
         />
+      )}
+    </label>
+  );
+}
+
+/**
+ * Lista completa para escolher (sem filtrar pelo que já está escrito) e a opção
+ * "Outra..." para digitar algo de outro livro ou suplemento.
+ */
+function ComboField({
+  l,
+  value,
+  options,
+  onChange,
+  placeholder,
+}: {
+  l: string;
+  value?: string | undefined;
+  options: string[];
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  const known = !value || options.some((o) => fold(o) === fold(value));
+  const [custom, setCustom] = useState(!known);
+  return (
+    <label className="block min-w-0">
+      <span className={label}>{l}</span>
+      {custom ? (
+        <span className="flex items-center gap-1">
+          <input
+            autoFocus={!value}
+            className={field}
+            value={value ?? ""}
+            placeholder="Digite (outro livro/suplemento)"
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => setCustom(false)}
+            className="shrink-0 text-[10px] text-muted-foreground hover:text-foreground"
+            title="Voltar para a lista"
+          >
+            lista
+          </button>
+        </span>
+      ) : (
+        <select
+          className={`${field} cursor-pointer [&>option]:bg-card`}
+          value={options.find((o) => fold(o) === fold(value ?? "")) ?? ""}
+          onChange={(e) => {
+            if (e.target.value === "__outro") {
+              setCustom(true);
+              return;
+            }
+            onChange(e.target.value);
+          }}
+        >
+          <option value="">{placeholder ?? "—"}</option>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+          <option value="__outro">Outra (digitar)...</option>
+        </select>
       )}
     </label>
   );
@@ -628,7 +695,6 @@ type Picker = "poderes" | "rituais" | "itens" | null;
 export function OrdemSheet({ s, set, readOnly }: Props) {
   const [tab, setTab] = useState<Tab>("combate");
   const [filter, setFilter] = useState("");
-  const [tagFilter, setTagFilter] = useState<AbilityTag | "Todos">("Todos");
   const [roll, setRoll] = useState<(RollResult & { crit?: boolean }) | null>(null);
   const [rollKey, setRollKey] = useState(0);
   const [freeRoll, setFreeRoll] = useState("");
@@ -854,7 +920,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   function pickPower(key: string) {
     const p = ALL_POWERS[Number(key)]!;
     if (ownedPowers.has(fold(p.name))) return;
+    // Primeiro poder de uma trilha: a trilha da ficha passa a ser essa
+    const trail =
+      p.tag === "Trilha"
+        ? TRAILS.find((t) => t.powers.some((tp) => fold(tp.name) === fold(p.name)))
+        : undefined;
+    const trailPatch = trail && !s.trail ? { trail: trail.name } : {};
     set({
+      ...trailPatch,
       abilities: [
         ...s.abilities,
         {
@@ -948,10 +1021,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
   // ---- inventário / patente ----
   const patent = PATENTS.find((p) => fold(p.name) === fold(s.patent ?? ""));
-  const catCount = [1, 2, 3, 4].map((c) =>
-    s.inventory
-      .filter((it) => (it.itemCategory ?? 0) === c)
-      .reduce((t, it) => t + Math.max(1, it.quantity ?? 1), 0),
+  const weaponsInCombat = useMemo(() => combatWeapons(s), [s]);
+  const catCount = [1, 2, 3, 4].map(
+    (c) =>
+      s.inventory
+        .filter((it) => (it.itemCategory ?? 0) === c)
+        .reduce((t, it) => t + Math.max(1, it.quantity ?? 1), 0) +
+      weaponsInCombat.filter((w) => w.category === c).length,
   );
   const overloaded = eff.spaces.used > eff.spaces.limit;
 
@@ -1035,29 +1111,17 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                 onChange={(e) => set({ name: e.target.value })}
               />
             </div>
-            <TextField
+            <ComboField
               l="Origem"
-              list="op-origins"
+              options={ORIGINS.map((o) => o.name)}
               value={s.origin}
               onChange={(v) => upd({ origin: v })}
             />
-            <TextField
+            <ComboField
               l="Classe"
-              list="op-classes"
+              options={Object.keys(CLASS_FEATURES)}
               value={s.className}
               onChange={(v) => upd({ className: v })}
-            />
-            <TextField
-              l="Trilha"
-              list="op-trails"
-              value={s.trail}
-              onChange={(v) => upd({ trail: v })}
-            />
-            <TextField
-              l="Patente"
-              list="op-patents"
-              value={s.patent}
-              onChange={(v) => set({ patent: v })}
             />
           </div>
         </div>
@@ -1094,6 +1158,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
               </div>
             </div>
             <TextField
+              area
               l="Resistências, imunidades e vulnerabilidades"
               value={s.resistances}
               onChange={(v) => set({ resistances: v || undefined })}
@@ -1524,6 +1589,38 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         value={a.range}
                         onChange={(v) => patchItem("attacks", i, { range: v })}
                       />
+                      <TextField
+                        l="Espaços no inventário"
+                        type="number"
+                        value={a.spaces}
+                        onChange={(v) =>
+                          patchItem("attacks", i, { spaces: v === "" ? undefined : Number(v) })
+                        }
+                      />
+                      <SelectField
+                        l="Categoria"
+                        value={String(a.itemCategory ?? "")}
+                        options={[
+                          { v: "", l: "Do livro / 0" },
+                          ...CATEGORY_LABEL.map((c, n) => ({ v: String(n), l: c })),
+                        ]}
+                        onChange={(v) =>
+                          patchItem("attacks", i, {
+                            itemCategory: v === "" ? undefined : Number(v),
+                          })
+                        }
+                      />
+                      <label className="col-span-2 flex items-center gap-2 text-xs text-foreground">
+                        <input
+                          type="checkbox"
+                          className="accent-[var(--primary)]"
+                          checked={!!a.natural}
+                          onChange={(e) =>
+                            patchItem("attacks", i, { natural: e.target.checked || undefined })
+                          }
+                        />
+                        Arma natural ou de poder (não ocupa o inventário)
+                      </label>
                     </div>
                   }
                 >
@@ -1554,20 +1651,17 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
           {tab === "habilidades" && (
             <>
-              <div className="mb-1 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-                {[{ key: "Todos" as const, label: "Todos" }, ...ABILITY_TAGS].map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setTagFilter(t.key)}
-                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${tagFilter === t.key ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+              <div className="mb-1 rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                <ComboField
+                  l="Trilha"
+                  options={trailOptions.map((t) => t.name)}
+                  value={s.trail}
+                  placeholder="Definida ao pegar o 1º poder de uma trilha"
+                  onChange={(v) => upd({ trail: v || undefined })}
+                />
               </div>
               {abilityGroups
-                .filter((g) => g.list.length > 0 && (tagFilter === "Todos" || g.key === tagFilter))
+                .filter((g) => g.list.length > 0)
                 .map((g) => (
                   <div key={g.key} className="space-y-2 pt-2">
                     <div className="flex items-center gap-2">
@@ -1736,19 +1830,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   ou use "Do livro".
                 </p>
               )}
-              <AddButton
-                onClick={() =>
-                  addItem("abilities", tagFilter !== "Todos" ? { tag: tagFilter } : {})
-                }
-                label="Nova habilidade"
-              />
+              <AddButton onClick={() => addItem("abilities")} label="Nova habilidade" />
             </>
           )}
 
           {tab === "rituais" && (
             <>
               <div className="mb-2 grid grid-cols-2 gap-2">
-                <div className="flex items-center justify-between rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                <div className="relative flex items-center justify-between overflow-hidden rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                  <DesconjuracaoMark className="absolute -right-3 top-1/2 size-20 -translate-y-1/2 animate-[spin_60s_linear_infinite] opacity-20" />
                   <span className={label}>DT de rituais</span>
                   <span className="font-display text-xl font-bold text-primary">{ritualDC}</span>
                 </div>
@@ -2068,6 +2158,20 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
           {tab === "inventario" && (
             <>
+              <div className="mb-2 rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                <ComboField
+                  l="Patente"
+                  options={PATENTS.map((p) => p.name)}
+                  value={s.patent}
+                  onChange={(v) => set({ patent: v || undefined })}
+                />
+                {patent && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Crédito {patent.credit} · itens por categoria I/II/III/IV:{" "}
+                    {patent.limits.join("/")}
+                  </p>
+                )}
+              </div>
               <div
                 className={`mb-2 rounded-xl border p-3 ${overloaded ? "border-destructive/50 bg-destructive/10" : "border-border bg-black/30"}`}
               >
@@ -2252,7 +2356,28 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </ExpandCard>
                 ) : null,
               )}
-              {listOf("inventory").length === 0 && (
+              {weaponsInCombat.length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div className={`${label} flex items-center gap-1.5`}>
+                    <Swords className="size-3 text-primary" /> Armas da aba Combate
+                  </div>
+                  {weaponsInCombat.map((w) => (
+                    <div
+                      key={w.index}
+                      className="flex items-center justify-between text-xs text-foreground/85"
+                    >
+                      <span>{w.name}</span>
+                      <span className="text-muted-foreground">
+                        Cat. {CATEGORY_LABEL[w.category]} · {w.spaces} esp.
+                      </span>
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-muted-foreground">
+                    Contam nos espaços e nos limites da patente. Ajuste em Combate → Editar.
+                  </p>
+                </div>
+              )}
+              {listOf("inventory").length === 0 && weaponsInCombat.length === 0 && (
                 <p className="py-6 text-center text-sm text-muted-foreground">Inventário vazio.</p>
               )}
               <div className="flex flex-wrap gap-2 pt-1">

@@ -3,6 +3,7 @@
 
 import type { Item, Named, Sheet, Skill } from "../sheets";
 import { CLASS_FEATURES, ORIGINS, TRAILS } from "./compendium";
+import { ITEMS } from "./items";
 import { MOD_TARGETS, type Element, type Modifier, type ModTarget } from "./types";
 
 export const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -38,6 +39,29 @@ export function modLabel(mod: Modifier) {
     mod.target.replace(/^skill:/, "").replace(/^attr:/, "");
   const v = `${mod.value >= 0 ? "+" : ""}${mod.value}`;
   return `${v}${mod.scaling === "perNex" ? "/NEX" : ""} ${t}`;
+}
+
+/**
+ * Armas da aba Combate que não estão no inventário: contam espaço e categoria mesmo assim
+ * (personagens; ameaças e armas naturais não). Espaços/categoria vêm do ataque ou do livro.
+ */
+export function combatWeapons(
+  s: Sheet,
+): { name: string; spaces: number; category: number; index: number }[] {
+  if (s.kind !== "character") return [];
+  const inInv = new Set(s.inventory.map((it) => fold(it.name)));
+  const out: { name: string; spaces: number; category: number; index: number }[] = [];
+  s.attacks.forEach((a, index) => {
+    if (!a.name || a.natural || inInv.has(fold(a.name))) return;
+    const book = ITEMS.find((it) => it.kind === "Arma" && fold(it.name) === fold(a.name));
+    out.push({
+      name: a.name,
+      spaces: a.spaces ?? book?.spaces ?? 1,
+      category: a.itemCategory ?? book?.category ?? 0,
+      index,
+    });
+  });
+  return out;
 }
 
 /** Itens contam no inventário: espaços × quantidade. */
@@ -90,7 +114,11 @@ export function computeEffective(s: Sheet): Effective {
     get,
     skillBonus,
     attributes,
-    spaces: { used: spacesUsed(s.inventory), limit, base },
+    spaces: {
+      used: spacesUsed(s.inventory) + combatWeapons(s).reduce((t, w) => t + w.spaces, 0),
+      limit,
+      base,
+    },
   };
 }
 

@@ -32,10 +32,52 @@ export function ElementIcon({
   className?: string;
 }) {
   if (!element) return <Sparkles className={className} />;
-  const Icon = { Sangue: Droplet, Morte: Skull, Conhecimento: Eye, Energia: Zap, Medo: Ghost }[
-    element
-  ];
-  return <Icon className={className} style={{ color: ELEMENT_STYLE[element].color }} />;
+  // Símbolo do elemento (imagem branca usada como máscara, pintada com a cor do elemento)
+  const url = `/elements/${ELEMENT_FILE[element]}.png`;
+  return (
+    <span
+      aria-hidden
+      className={`inline-block shrink-0 ${className}`}
+      style={{
+        backgroundColor: ELEMENT_STYLE[element].color,
+        WebkitMaskImage: `url(${url})`,
+        maskImage: `url(${url})`,
+        WebkitMaskSize: "contain",
+        maskSize: "contain",
+        WebkitMaskRepeat: "no-repeat",
+        maskRepeat: "no-repeat",
+        WebkitMaskPosition: "center",
+        maskPosition: "center",
+      }}
+    />
+  );
+}
+
+const ELEMENT_FILE: Record<Element, string> = {
+  Sangue: "sangue",
+  Morte: "morte",
+  Conhecimento: "conhecimento",
+  Energia: "energia",
+  Medo: "medo",
+};
+
+/** Símbolo de desconjuração (decoração). */
+export function DesconjuracaoMark({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`pointer-events-none block ${className}`}
+      style={{
+        backgroundColor: "var(--primary)",
+        WebkitMaskImage: "url(/elements/desconjuracao.png)",
+        maskImage: "url(/elements/desconjuracao.png)",
+        WebkitMaskSize: "contain",
+        maskSize: "contain",
+        WebkitMaskRepeat: "no-repeat",
+        maskRepeat: "no-repeat",
+      }}
+    />
+  );
 }
 
 export function ElementChip({ element }: { element?: Element | undefined }) {

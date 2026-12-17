@@ -63,11 +63,13 @@ function FichasPage() {
       const full = await supabase
         .from("characters")
         .select("id, user_id, name, data, created_at, updated_at, is_public")
+        .neq("kind", "creature")
         .order("updated_at", { ascending: false });
       if (!full.error) return { rows: full.data as Row[], sharing: true };
       const basic = await supabase
         .from("characters")
         .select("id, user_id, name, data, created_at, updated_at")
+        .neq("kind", "creature")
         .order("updated_at", { ascending: false });
       if (basic.error) throw basic.error;
       return { rows: basic.data.map((r) => ({ ...r, is_public: false })) as Row[], sharing: false };
