@@ -8,8 +8,12 @@ export const CHAT_MODEL = "google/gemini-3.8-flash";
 export const EMBEDDING_MODEL = "google/gemini-embedding-2";
 /** Tamanho dos vetores (coluna document_chunks.embedding é vector(1024); ver supabase/embeddings-1024.sql). */
 export const EMBEDDING_DIMENSIONS = 1024;
-/** Modelo de embeddings da NVIDIA (troque com NVIDIA_EMBED_MODEL). Precisa aceitar "dimensions" = 1024. */
-export const NVIDIA_EMBED_DEFAULT = "nvidia/llama-3.2-nv-embedqa-1b-v2";
+/**
+ * Modelos de embeddings da NVIDIA, em ordem (NVIDIA_EMBED_MODEL na frente, se definido).
+ * O llama-3.2-nv-embedqa-1b-v2 foi desligado pela NVIDIA em 18/05/2026; se um modelo sumir
+ * (404/410), o próximo da lista é usado.
+ */
+export const NVIDIA_EMBED_MODELS = ["nvidia/nemotron-3.5-embed-1b", "nvidia/nemotron-3.5-embed-8b"];
 /** Modelo da NVIDIA que lê imagens, usado no OCR de páginas digitalizadas (troque com NVIDIA_VISION_MODEL). */
 export const NVIDIA_VISION_DEFAULT = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
@@ -135,30 +139,63 @@ export function createVisionModel() {
   return nvidia(process.env["NVIDIA_VISION_MODEL"]?.trim() || NVIDIA_VISION_DEFAULT);
 }
 
+/** Modelo de embeddings da NVIDIA que respondeu por último (evita testar os aposentados a cada lote). */
+let nvidiaEmbedWorking: string | null = null;
+
+/** Ajusta o vetor ao tamanho do banco: corta (modelos Matryoshka) e normaliza. */
+function fitVector(v: number[]): number[] {
+  if (v.length === EMBEDDING_DIMENSIONS) return v;
+  if (v.length < EMBEDDING_DIMENSIONS)
+    throw new Error(`O modelo de embeddings devolveu ${v.length} dimensões; o banco espera ${EMBEDDING_DIMENSIONS}.`);
+  const cut = v.slice(0, EMBEDDING_DIMENSIONS);
+  const norm = Math.hypot(...cut) || 1;
+  return cut.map((x) => x / norm);
+}
+
 async function embedViaNvidia(texts: string[], key: string, kind: "passage" | "query"): Promise<number[][]> {
-  const response = await fetch("https://integrate.api.nvidia.com/v1/embeddings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, Accept: "application/json" },
-    body: JSON.stringify({
-      model: process.env["NVIDIA_EMBED_MODEL"]?.trim() || NVIDIA_EMBED_DEFAULT,
-      input: texts,
-      input_type: kind,
-      encoding_format: "float",
-      truncate: "END",
-      dimensions: EMBEDDING_DIMENSIONS,
-    }),
-  });
-  if (!response.ok) {
-    const body = await response.text();
-    const msg = `NVIDIA embeddings (${response.status}): ${body.slice(0, 200)}`;
-    throw response.status === 429 ? new RateLimitError(msg) : new Error(msg);
+  const custom = process.env["NVIDIA_EMBED_MODEL"]?.trim();
+  const models = [...new Set([nvidiaEmbedWorking, custom, ...NVIDIA_EMBED_MODELS].filter((m): m is string => !!m))];
+  let lastError = "";
+  for (const model of models) {
+    const call = (withDims: boolean) =>
+      fetch("https://integrate.api.nvidia.com/v1/embeddings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, Accept: "application/json" },
+        body: JSON.stringify({
+          model,
+          input: texts,
+          input_type: kind,
+          encoding_format: "float",
+          truncate: "END",
+          ...(withDims ? { dimensions: EMBEDDING_DIMENSIONS } : {}),
+        }),
+      });
+    let response = await call(true);
+    // Modelo que não aceita "dimensions": pede o vetor inteiro e corta aqui
+    if (response.status === 400) {
+      const body = await response.text();
+      if (/dimension/i.test(body)) response = await call(false);
+      else {
+        lastError = `NVIDIA embeddings (400, ${model}): ${body.slice(0, 200)}`;
+        continue;
+      }
+    }
+    if (response.status === 404 || response.status === 410 || response.status === 422) {
+      lastError = `NVIDIA embeddings (${response.status}, ${model}): ${(await response.text()).slice(0, 200)}`;
+      if (nvidiaEmbedWorking === model) nvidiaEmbedWorking = null;
+      continue;
+    }
+    if (!response.ok) {
+      const body = await response.text();
+      const msg = `NVIDIA embeddings (${response.status}, ${model}): ${body.slice(0, 200)}`;
+      throw response.status === 429 ? new RateLimitError(msg) : new Error(msg);
+    }
+    const json = (await response.json()) as { data: { index: number; embedding: number[] }[] };
+    const vectors = json.data.sort((a, b) => a.index - b.index).map((d) => fitVector(d.embedding));
+    nvidiaEmbedWorking = model;
+    return vectors;
   }
-  const json = (await response.json()) as { data: { index: number; embedding: number[] }[] };
-  const vectors = json.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
-  if (vectors[0] && vectors[0].length !== EMBEDDING_DIMENSIONS) {
-    throw new Error(`O modelo de embeddings da NVIDIA devolveu ${vectors[0].length} dimensões; o banco espera ${EMBEDDING_DIMENSIONS}. Use um modelo que aceite "dimensions" (NVIDIA_EMBED_MODEL).`);
-  }
-  return vectors;
+  throw new Error(lastError || "Nenhum modelo de embeddings da NVIDIA respondeu.");
 }
 
 /** Mensagem curta e legível de um erro da IA (status HTTP + resposta do provedor), sem dados sensíveis. */

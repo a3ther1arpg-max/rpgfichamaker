@@ -98,8 +98,18 @@ const IMAGE_OCR_CONCURRENCY = 4;
 let pumping = false;
 
 /** Situação da fila de indexação, para a Biblioteca mostrar o que está acontecendo. */
-export type QueueStatus = { state: "idle" | "running" | "waiting" | "error"; message?: string | undefined; processed: number; at: number };
-type QueueReply = { processed: number; remaining: number; rateLimited: boolean; failure: string | null };
+export type QueueStatus = {
+  state: "idle" | "running" | "waiting" | "error";
+  message?: string | undefined;
+  processed: number;
+  at: number;
+};
+type QueueReply = {
+  processed: number;
+  remaining: number;
+  rateLimited: boolean;
+  failure: string | null;
+};
 let queueStatus: QueueStatus = { state: "idle", processed: 0, at: 0 };
 const queueListeners = new Set<() => void>();
 function setQueue(patch: Partial<QueueStatus>) {
@@ -139,22 +149,39 @@ export async function pumpEmbeddingQueue() {
       } catch (err) {
         // Queda de rede ou tempo esgotado na Vercel: tenta de novo em vez de parar para sempre.
         failures++;
-        setQueue({ state: "waiting", message: `Falha ao falar com o servidor (${(err as Error).message}). Tentando de novo...` });
+        setQueue({
+          state: "waiting",
+          message: `Falha ao falar com o servidor (${(err as Error).message}). Tentando de novo...`,
+        });
         if (failures >= 8) {
-          setQueue({ state: "error", message: `A indexação parou: ${(err as Error).message}. Ela recomeça sozinha em instantes.` });
+          setQueue({
+            state: "error",
+            message: `A indexação parou: ${(err as Error).message}. Ela recomeça sozinha em instantes.`,
+          });
           break;
         }
         await sleep(Math.min(30_000, 3000 * failures));
         continue;
       }
       failures = 0;
-      setQueue({ state: "running", processed: queueStatus.processed + (json.processed ?? 0), message: `Faltam ${json.remaining} trecho(s) para indexar.` });
+      setQueue({
+        state: "running",
+        processed: queueStatus.processed + (json.processed ?? 0),
+        message: `Faltam ${json.remaining} trecho(s) para indexar.`,
+      });
       if (json.failure) {
-        setQueue({ state: "error", message: `Indexação por significado indisponível: ${json.failure}` });
+        setQueue({
+          state: "error",
+          message: `Indexação por significado indisponível: ${json.failure}`,
+        });
         break;
       }
       if (json.rateLimited) {
-        setQueue({ state: "waiting", message: "A IA de indexação atingiu o limite por minuto. Continuando em alguns segundos..." });
+        setQueue({
+          state: "waiting",
+          message:
+            "A IA de indexação atingiu o limite por minuto. Continuando em alguns segundos...",
+        });
         await sleep(15_000);
       } else if (json.remaining === 0) {
         // O livro ainda pode estar sendo lido: espera um pouco por trechos novos antes de parar.
@@ -330,6 +357,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
     // OCR das páginas digitalizadas
     const toOcr = scanned.slice(0, OCR_MAX_PAGES);
     let ocrFailed = 0;
+    let ocrError: string | null = null;
     let ocrSkipped = false;
     if (toOcr.length > 0) {
       ocrTotal = toOcr.length;
@@ -346,8 +374,9 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           chunkIndex += chunks.length;
           await sendChunks(chunks);
           void pumpEmbeddingQueue();
-        } catch {
+        } catch (e) {
           ocrFailed += group.length;
+          ocrError ??= e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200);
         }
         ocrDone += group.length;
         reportProgress(
@@ -357,6 +386,7 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
       };
 
       if (caps.pdf) {
+        let pdfImgFallback: ReturnType<typeof pdfjs.getDocument>["promise"] | null = null;
         const { PDFDocument } = await import("pdf-lib");
         const original = await PDFDocument.load(await source.arrayBuffer(), {
           ignoreEncryption: true,
@@ -369,8 +399,30 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
           );
           copied.forEach((p) => doc.addPage(p));
           const pdfBase64 = await toBase64(await doc.save());
-          await handle(group, () => ocrBatch({ data: { documentId, pages: group, pdfBase64 } }));
+          await handle(group, async () => {
+            try {
+              return await ocrBatch({ data: { documentId, pages: group, pdfBase64 } });
+            } catch (e) {
+              // Leitura do PDF falhou (Gemini): tenta as mesmas páginas como imagens na NVIDIA
+              if (!caps.images) throw e;
+              pdfImgFallback ??= pdfjs.getDocument({
+                data: new Uint8Array(await source.arrayBuffer()),
+              }).promise;
+              const pdfImg = await pdfImgFallback;
+              const images: { page: number; base64: string }[] = [];
+              for (const n of group)
+                images.push({ page: n, base64: await renderPageJpeg(pdfImg as never, n) });
+              return ocrImageBatch({ data: { documentId, images } });
+            }
+          });
         });
+        const fallbackDoc = pdfImgFallback as
+          ReturnType<typeof pdfjs.getDocument>["promise"] | null;
+        if (fallbackDoc) {
+          const pdfImg = await fallbackDoc;
+          await pdfImg.cleanup();
+          void pdfImg.loadingTask.destroy();
+        }
       } else if (caps.images) {
         // Sem modelo que leia PDF: renderiza as páginas como imagens e usa a IA de visão da NVIDIA.
         const pdfImg = await pdfjs.getDocument({ data: new Uint8Array(await source.arrayBuffer()) })
@@ -404,7 +456,8 @@ async function runIngest(documentId: string, input: Blob | (() => Promise<Blob>)
         `Apenas as primeiras ${OCR_MAX_PAGES} de ${scanned.length} páginas digitalizadas foram transcritas.`,
       ocrSkipped &&
         `${scanned.length} página(s) digitalizada(s) não foram lidas: configure NVIDIA_API_KEY ou GEMINI_API_KEY e clique em Reprocessar.`,
-      ocrFailed > 0 && `${ocrFailed} página(s) digitalizada(s) não puderam ser lidas.`,
+      ocrFailed > 0 &&
+        `${ocrFailed} página(s) digitalizada(s) não puderam ser lidas${ocrError ? ` (${ocrError})` : ""}.`,
     ].filter(Boolean);
     const note = notes.length ? notes.join(" ") : null;
     await supabase
