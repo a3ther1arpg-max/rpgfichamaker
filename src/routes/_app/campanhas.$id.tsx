@@ -1,4 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { sheetTheme } from "@/lib/themes";
+import { nexLevel } from "@/lib/sheets";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -10,7 +12,6 @@ import {
   Loader2,
   LogOut,
   Pencil,
-  ScrollText,
   Shield,
   Trash2,
   UserPlus,
@@ -19,7 +20,6 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { normalizeSheet, type Sheet } from "@/lib/sheets";
-import { CharacterAvatar } from "@/components/sheet/CharacterAvatar";
 import { GmShield } from "@/components/campaign/GmShield";
 import {
   CampaignForm,
@@ -308,78 +308,103 @@ function CampaignPage() {
                     .map((m, i) => {
                       const c = characters.find((x) => x.id === m.character_id);
                       const s = c?.sheet;
+                      const canOpen = !!c && (isGm || c.user_id === me);
+                      const theme = sheetTheme(s?.theme);
+                      const sub = s
+                        ? [
+                            s.className,
+                            s.system === "ordem"
+                              ? s.useLevel
+                                ? `Nível ${nexLevel(s.level)}`
+                                : `NEX ${s.level}%`
+                              : `Nível ${s.level}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : "Sem ficha vinculada";
+                      const body = (
+                        <>
+                          <div className="relative size-28 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-primary/25 via-card to-card ring-1 ring-white/10 sm:size-32">
+                            {s?.image ? (
+                              <img
+                                src={s.image}
+                                alt=""
+                                loading="lazy"
+                                className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              />
+                            ) : (
+                              <span className="flex size-full items-center justify-center font-logo text-4xl font-black text-foreground/70">
+                                {(c?.name ?? m.display_name ?? "?").slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex min-w-0 flex-1 flex-col py-1">
+                            <div className="truncate font-display text-xl font-bold text-foreground">
+                              {c?.name ?? "—"}
+                            </div>
+                            <div
+                              className="truncate text-sm font-medium"
+                              style={{ color: theme?.accent ?? "var(--primary)" }}
+                            >
+                              {sub}
+                            </div>
+                            {isGm && s && (
+                              <div className="mt-2 space-y-1">
+                                <MiniBar label="PV" pool={s.pv} color="oklch(0.56 0.2 22)" />
+                                {s.san && (
+                                  <MiniBar label="SAN" pool={s.san} color="oklch(0.5 0.16 300)" />
+                                )}
+                                {s.pe && (
+                                  <MiniBar label="PE" pool={s.pe} color="oklch(0.66 0.15 65)" />
+                                )}
+                                {s.pm && !s.pe && (
+                                  <MiniBar label="PM" pool={s.pm} color="oklch(0.6 0.14 240)" />
+                                )}
+                              </div>
+                            )}
+                            <div className="mt-auto pt-2 text-xs text-muted-foreground/70">
+                              {m.display_name ?? "Jogador"}
+                            </div>
+                          </div>
+                        </>
+                      );
                       return (
                         <div
                           key={m.user_id}
-                          style={{ animationDelay: `${i * 50}ms` }}
-                          className="group animate-rise overflow-hidden rounded-2xl border border-border bg-card/60 transition-all hover:-translate-y-0.5 hover:border-white/20"
+                          style={{
+                            animationDelay: `${i * 50}ms`,
+                            ...(theme
+                              ? { backgroundImage: theme.card, borderColor: theme.accent }
+                              : {}),
+                          }}
+                          className="group relative animate-rise overflow-hidden rounded-2xl border border-border bg-card/60 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:shadow-[0_14px_40px_-18px_var(--crimson-glow)]"
                         >
-                          <div className="flex gap-4 p-4">
-                            <CharacterAvatar
-                              name={c?.name ?? m.display_name ?? "?"}
-                              image={s?.image}
-                              className="size-20"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate font-display text-lg font-bold text-foreground">
-                                {c?.name ?? "Sem ficha vinculada"}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                <Link
-                                  to="/perfil/$id"
-                                  params={{ id: m.user_id }}
-                                  className="hover:text-primary hover:underline"
-                                >
-                                  {m.display_name ?? "Jogador"}
-                                </Link>
-                                {s &&
-                                  ` · ${s.className ?? ""} ${s.system === "ordem" ? `NEX ${s.level}%` : `Nível ${s.level}`}`}
-                              </div>
-                              {s && (
-                                <div className="mt-2 space-y-1">
-                                  <MiniBar label="PV" pool={s.pv} color="oklch(0.56 0.2 22)" />
-                                  {s.san && (
-                                    <MiniBar label="SAN" pool={s.san} color="oklch(0.5 0.16 300)" />
-                                  )}
-                                  {s.pe && (
-                                    <MiniBar label="PE" pool={s.pe} color="oklch(0.66 0.15 65)" />
-                                  )}
-                                  {s.pm && !s.pe && (
-                                    <MiniBar label="PM" pool={s.pm} color="oklch(0.6 0.14 240)" />
-                                  )}
-                                </div>
+                          {canOpen ? (
+                            <Link
+                              to="/fichas/$id"
+                              params={{ id: c!.id }}
+                              className="flex gap-4 p-3"
+                              title="Abrir ficha"
+                            >
+                              {body}
+                            </Link>
+                          ) : (
+                            <div className="flex gap-4 p-3">{body}</div>
+                          )}
+                          {(isGm || m.user_id === me) && (
+                            <button
+                              type="button"
+                              onClick={() => removeMember(m.user_id)}
+                              title={m.user_id === me ? "Sair da campanha" : "Remover da campanha"}
+                              className="absolute right-2 top-2 rounded-md bg-black/40 p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                            >
+                              {m.user_id === me ? (
+                                <LogOut className="size-3.5" />
+                              ) : (
+                                <Trash2 className="size-3.5" />
                               )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-3 border-t border-border px-4 py-2 text-xs">
-                            {c && (
-                              <Link
-                                to="/fichas/$id"
-                                params={{ id: c.id }}
-                                className="flex items-center gap-1 font-semibold text-primary hover:underline"
-                              >
-                                <ScrollText className="size-3.5" /> Abrir ficha
-                              </Link>
-                            )}
-                            <span className="flex-1" />
-                            {(isGm || m.user_id === me) && (
-                              <button
-                                type="button"
-                                onClick={() => removeMember(m.user_id)}
-                                className="flex items-center gap-1 text-muted-foreground hover:text-destructive"
-                              >
-                                {m.user_id === me ? (
-                                  <>
-                                    <LogOut className="size-3.5" /> Sair
-                                  </>
-                                ) : (
-                                  <>
-                                    <Trash2 className="size-3.5" /> Remover
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
