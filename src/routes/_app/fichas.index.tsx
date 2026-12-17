@@ -1,4 +1,4 @@
-import { sheetTheme } from "@/lib/themes";
+import { cardBg, sheetTheme } from "@/lib/themes";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/hooks/use-session";
@@ -300,7 +300,7 @@ function FichasPage() {
                   animationDelay: `${Math.min(i, 12) * 35}ms`,
                   ...(sheetTheme(s.theme)
                     ? {
-                        backgroundImage: sheetTheme(s.theme)!.card,
+                        ...cardBg(sheetTheme(s.theme)),
                         borderColor: sheetTheme(s.theme)!.accent,
                         ["--primary" as string]: sheetTheme(s.theme)!.accent,
                         ["--crimson-glow" as string]: sheetTheme(s.theme)!.glow,

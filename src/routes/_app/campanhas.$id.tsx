@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { sheetTheme } from "@/lib/themes";
+import { cardBg, sheetTheme } from "@/lib/themes";
 import { nexLevel } from "@/lib/sheets";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -374,7 +374,7 @@ function CampaignPage() {
                           style={{
                             animationDelay: `${i * 50}ms`,
                             ...(theme
-                              ? { backgroundImage: theme.card, borderColor: theme.accent }
+                              ? { ...cardBg(theme), borderColor: theme.accent }
                               : {}),
                           }}
                           className="group relative animate-rise overflow-hidden rounded-2xl border border-border bg-card/60 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:shadow-[0_14px_40px_-18px_var(--crimson-glow)]"

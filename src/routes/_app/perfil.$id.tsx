@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useProfile } from "@/hooks/use-profile";
 import { useSession } from "@/hooks/use-session";
-import { sheetTheme, themeStyle } from "@/lib/themes";
+import { cardBg, sheetTheme, themeStyle } from "@/lib/themes";
 import { ElementIcon } from "@/components/sheet/OrdemParts";
 import type { Element } from "@/lib/ordem/types";
 
@@ -57,11 +57,14 @@ function PublicProfile() {
         ) : (
           <div
             className="size-full"
-            style={{
-              backgroundImage:
-                theme?.card ??
-                "radial-gradient(circle at 25% 30%, oklch(0.42 0.17 22 / 0.55), transparent 55%), linear-gradient(135deg, oklch(0.18 0.02 22), oklch(0.09 0 0))",
-            }}
+            style={
+              theme
+                ? cardBg(theme)
+                : {
+                    backgroundImage:
+                      "radial-gradient(circle at 25% 30%, oklch(0.42 0.17 22 / 0.55), transparent 55%), linear-gradient(135deg, oklch(0.18 0.02 22), oklch(0.09 0 0))",
+                  }
+            }
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />

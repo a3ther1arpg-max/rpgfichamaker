@@ -50,8 +50,8 @@ export const SHEET_THEMES: Record<Element, SheetTheme> = {
     hint: "Carne, cortes e vermelho vivo",
     accent: "oklch(0.58 0.22 25)",
     glow: "oklch(0.58 0.22 25 / 40%)",
-    page: `${PATTERN.Sangue}, radial-gradient(ellipse at 15% 0%, oklch(0.32 0.13 22 / 0.55), transparent 55%), radial-gradient(ellipse at 90% 100%, oklch(0.26 0.1 15 / 0.5), transparent 50%), linear-gradient(180deg, oklch(0.13 0.03 20), oklch(0.09 0.02 20))`,
-    card: `${PATTERN.Sangue}, linear-gradient(135deg, oklch(0.3 0.13 22 / 0.7), oklch(0.13 0.03 20) 70%)`,
+    page: `linear-gradient(180deg, oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6)), url(/themes/sangue.webp)`,
+    card: `linear-gradient(90deg, oklch(0 0 0 / 0.15), oklch(0 0 0 / 0.7)), url(/themes/sangue.webp)`,
   },
   Morte: {
     key: "Morte",
@@ -59,8 +59,8 @@ export const SHEET_THEMES: Record<Element, SheetTheme> = {
     hint: "Espirais, lodo e decomposição",
     accent: "oklch(0.78 0.01 270)",
     glow: "oklch(0.75 0 0 / 30%)",
-    page: `${PATTERN.Morte}, radial-gradient(ellipse at 50% -10%, oklch(0.24 0.01 270 / 0.7), transparent 60%), linear-gradient(180deg, oklch(0.08 0 0), oklch(0.05 0 0))`,
-    card: `${PATTERN.Morte}, linear-gradient(135deg, oklch(0.22 0.01 270 / 0.8), oklch(0.08 0 0) 70%)`,
+    page: `linear-gradient(180deg, oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6)), url(/themes/morte.webp)`,
+    card: `linear-gradient(90deg, oklch(0 0 0 / 0.15), oklch(0 0 0 / 0.7)), url(/themes/morte.webp)`,
   },
   Energia: {
     key: "Energia",
@@ -68,8 +68,8 @@ export const SHEET_THEMES: Record<Element, SheetTheme> = {
     hint: "Caos, eletricidade e tecnologia",
     accent: "oklch(0.66 0.22 305)",
     glow: "oklch(0.66 0.22 305 / 40%)",
-    page: `${PATTERN.Energia}, radial-gradient(ellipse at 85% 0%, oklch(0.34 0.16 305 / 0.5), transparent 55%), radial-gradient(ellipse at 0% 100%, oklch(0.28 0.14 280 / 0.4), transparent 50%), linear-gradient(180deg, oklch(0.12 0.03 300), oklch(0.08 0.02 300))`,
-    card: `${PATTERN.Energia}, linear-gradient(135deg, oklch(0.32 0.15 305 / 0.7), oklch(0.12 0.03 300) 70%)`,
+    page: `linear-gradient(180deg, oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6)), url(/themes/energia.webp)`,
+    card: `linear-gradient(90deg, oklch(0 0 0 / 0.15), oklch(0 0 0 / 0.7)), url(/themes/energia.webp)`,
   },
   Conhecimento: {
     key: "Conhecimento",
@@ -77,8 +77,8 @@ export const SHEET_THEMES: Record<Element, SheetTheme> = {
     hint: "Saber, sigilos e cálculos",
     accent: "oklch(0.8 0.14 85)",
     glow: "oklch(0.8 0.14 85 / 35%)",
-    page: `${PATTERN.Conhecimento}, radial-gradient(ellipse at 20% 0%, oklch(0.36 0.09 85 / 0.45), transparent 55%), linear-gradient(180deg, oklch(0.13 0.02 85), oklch(0.09 0.01 85))`,
-    card: `${PATTERN.Conhecimento}, linear-gradient(135deg, oklch(0.36 0.09 85 / 0.6), oklch(0.13 0.02 85) 70%)`,
+    page: `linear-gradient(180deg, oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6)), url(/themes/conhecimento.webp)`,
+    card: `linear-gradient(90deg, oklch(0 0 0 / 0.15), oklch(0 0 0 / 0.7)), url(/themes/conhecimento.webp)`,
   },
   Medo: {
     key: "Medo",
@@ -86,10 +86,15 @@ export const SHEET_THEMES: Record<Element, SheetTheme> = {
     hint: "Névoa fria, ciano e cinza",
     accent: "oklch(0.78 0.08 210)",
     glow: "oklch(0.78 0.08 210 / 35%)",
-    page: `${PATTERN.Medo}, radial-gradient(ellipse at 50% 0%, oklch(0.32 0.04 220 / 0.55), transparent 60%), linear-gradient(180deg, oklch(0.13 0.015 230), oklch(0.09 0.01 230))`,
-    card: `${PATTERN.Medo}, linear-gradient(135deg, oklch(0.32 0.05 215 / 0.65), oklch(0.13 0.015 230) 70%)`,
+    page: `linear-gradient(180deg, oklch(0 0 0 / 0.35), oklch(0 0 0 / 0.6)), url(/themes/medo.webp)`,
+    card: `linear-gradient(90deg, oklch(0 0 0 / 0.15), oklch(0 0 0 / 0.7)), url(/themes/medo.webp)`,
   },
 };
+
+/** Fundo de cartão (lista de fichas, campanha, perfil, seletor) com a imagem do elemento. */
+export function cardBg(t: SheetTheme | null | undefined): CSSProperties {
+  return t ? { backgroundImage: t.card, backgroundSize: "cover", backgroundPosition: "center" } : {};
+}
 
 export function sheetTheme(key?: string | null): SheetTheme | null {
   return key && key in SHEET_THEMES ? SHEET_THEMES[key as Element] : null;
@@ -103,6 +108,8 @@ export function themeStyle(t: SheetTheme | null): CSSProperties | undefined {
     ["--crimson-glow" as string]: t.glow,
     ["--ring" as string]: t.accent,
     backgroundImage: t.page,
+    backgroundSize: "cover",
+    backgroundPosition: "center",
     backgroundAttachment: "fixed",
   };
 }

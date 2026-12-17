@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Palette, X } from "lucide-react";
-import { DICE_SKINS, SHEET_THEMES, diceSkin, type DiceSkin } from "@/lib/themes";
+import { DICE_SKINS, SHEET_THEMES, cardBg, diceSkin, type DiceSkin } from "@/lib/themes";
 import { ELEMENTS, type Element } from "@/lib/ordem/types";
 import { ElementIcon } from "./OrdemParts";
 
@@ -186,7 +186,7 @@ export function ThemeGrid({
             type="button"
             onClick={() => onChange(el)}
             style={{
-              backgroundImage: t.card,
+              ...cardBg(t),
               borderColor: on ? t.accent : undefined,
               boxShadow: on ? `0 0 20px ${t.glow}` : undefined,
             }}
