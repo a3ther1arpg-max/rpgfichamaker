@@ -11,7 +11,12 @@ import type { Database } from "@/integrations/supabase/types";
  */
 
 async function assertOwner(supabase: SupabaseClient<Database>, documentId: string, userId: string) {
-  const { data } = await supabase.from("documents").select("id").eq("id", documentId).eq("user_id", userId).maybeSingle();
+  const { data } = await supabase
+    .from("documents")
+    .select("id")
+    .eq("id", documentId)
+    .eq("user_id", userId)
+    .maybeSingle();
   if (!data) throw new Error("Documento não encontrado.");
 }
 
@@ -22,7 +27,10 @@ export const startIngest = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
     await assertOwner(supabase, data.documentId, userId);
-    const { error: delError } = await supabase.from("document_chunks").delete().eq("document_id", data.documentId);
+    const { error: delError } = await supabase
+      .from("document_chunks")
+      .delete()
+      .eq("document_id", data.documentId);
     if (delError) throw new Error(delError.message);
     const { error } = await supabase
       .from("documents")
@@ -40,7 +48,13 @@ export const ingestChunks = createServerFn({ method: "POST" })
       .object({
         documentId: z.string().uuid(),
         chunks: z
-          .array(z.object({ page: z.number().int(), chunkIndex: z.number().int(), content: z.string().min(1).max(5000) }))
+          .array(
+            z.object({
+              page: z.number().int(),
+              chunkIndex: z.number().int(),
+              content: z.string().min(1).max(5000),
+            }),
+          )
           .min(1)
           .max(200),
       })
@@ -56,8 +70,19 @@ export const ingestChunks = createServerFn({ method: "POST" })
       chunk_index: c.chunkIndex,
       content: c.content,
     }));
-    const { error } = await supabase.from("document_chunks").insert(rows);
-    if (error) throw new Error(error.message);
+    // Lote que estoura o tempo do banco: grava em pedaços menores
+    const insert = async (part: typeof rows): Promise<void> => {
+      const { error } = await supabase.from("document_chunks").insert(part);
+      if (!error) return;
+      if (/statement timeout/i.test(error.message) && part.length > 5) {
+        const mid = Math.ceil(part.length / 2);
+        await insert(part.slice(0, mid));
+        await insert(part.slice(mid));
+        return;
+      }
+      throw new Error(error.message);
+    };
+    await insert(rows);
     return { inserted: rows.length };
   });
 
@@ -76,7 +101,15 @@ export const ocrImageBatch = createServerFn({ method: "POST" })
     z
       .object({
         documentId: z.string().uuid(),
-        images: z.array(z.object({ page: z.number().int().positive(), base64: z.string().min(10).max(6_000_000) })).min(1).max(4),
+        images: z
+          .array(
+            z.object({
+              page: z.number().int().positive(),
+              base64: z.string().min(10).max(6_000_000),
+            }),
+          )
+          .min(1)
+          .max(4),
       })
       .parse(data),
   )

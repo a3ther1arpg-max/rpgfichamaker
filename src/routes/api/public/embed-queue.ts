@@ -9,6 +9,8 @@ const BATCH = 50;
 /** Lotes enviados ao mesmo tempo à IA de embeddings (cada "pista" pega o próximo lote livre). */
 const LANES = Math.max(1, Math.min(8, Number(process.env["EMBED_LANES"]) || 3));
 const TIME_BUDGET_MS = 25_000;
+/** Banco demorou demais: é passageiro, não um defeito do livro. */
+const TIMEOUT = /statement timeout|canceling statement/i;
 
 async function authorize(request: Request): Promise<boolean> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -54,7 +56,8 @@ export const Route = createFileRoute("/api/public/embed-queue")({
               n: BATCH,
             });
             if (error) {
-              failure = error.message;
+              if (TIMEOUT.test(error.message)) rateLimited = true;
+              else failure = error.message;
               stop = true;
               return;
             }
@@ -62,15 +65,28 @@ export const Route = createFileRoute("/api/public/embed-queue")({
             rows.forEach((r) => touched.add(r.document_id));
             try {
               const vectors = await embedTexts(rows.map((r) => r.content));
-              const { error: setErr } = await supabaseAdmin.rpc("set_chunk_embeddings", {
-                ids: rows.map((r) => r.id),
-                embs: vectors.map((v) => JSON.stringify(v)),
-              });
-              if (setErr) throw new Error(setErr.message);
+              // Grava em pedaços menores se o banco estourar o tempo
+              const save = async (from: number, to: number): Promise<void> => {
+                const { error: setErr } = await supabaseAdmin.rpc("set_chunk_embeddings", {
+                  ids: rows.slice(from, to).map((r) => r.id),
+                  embs: vectors.slice(from, to).map((v) => JSON.stringify(v)),
+                });
+                if (!setErr) return;
+                if (TIMEOUT.test(setErr.message) && to - from > 5) {
+                  const mid = Math.ceil((from + to) / 2);
+                  await save(from, mid);
+                  await save(mid, to);
+                  return;
+                }
+                throw new Error(setErr.message);
+              };
+              await save(0, rows.length);
               processed += rows.length;
             } catch (err) {
               await supabaseAdmin.rpc("release_chunks", { ids: rows.map((r) => r.id) });
-              if (err instanceof RateLimitError) rateLimited = true;
+              // Limite de taxa ou banco lento: tenta de novo na próxima chamada, sem marcar o livro
+              if (err instanceof RateLimitError || TIMEOUT.test((err as Error).message))
+                rateLimited = true;
               else failure = (err as Error).message;
               stop = true;
               return;
