@@ -59,7 +59,14 @@ import {
 } from "./Grimoire";
 import { adoptCompendium, adoptablePowers } from "@/lib/ordem/adopt";
 import { ritualModes, type RitualModeKey } from "@/lib/ordem/ritual-modes";
-import { consumableRoll, isConsumable, itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
+import {
+  attackForWeapon,
+  consumableRoll,
+  gearKind,
+  isConsumable,
+  itemSlots,
+  weaponEffect,
+} from "@/lib/ordem/item-mods";
 import { OP_SKILLS_LIST } from "@/lib/ordem/skills";
 import {
   ABILITY_TAGS,
@@ -862,6 +869,28 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     const label = `Usou ${it.name} — ${left ? `restam ${left}` : "acabou"}`;
     show(dice ? rollExpression(dice, label) : { label, detail: "", total: null });
   }
+  const hasAttack = (name: string) => s.attacks.some((a) => fold(a.name) === fold(name));
+  /** Arma marcada vai para a aba Combate; desmarcada sai de lá (o ataque fica guardado no item). */
+  function toggleWeapon(i: number, on: boolean) {
+    const it = s.inventory[i]!;
+    const existing = s.attacks.find((a) => fold(a.name) === fold(it.name));
+    if (on) {
+      const { stash, ...rest } = it;
+      set({
+        inventory: s.inventory.map((x, j) =>
+          j === i ? { ...rest, equipped: undefined } : x,
+        ) as Item[],
+        attacks: existing ? s.attacks : [...s.attacks, stash ?? attackForWeapon(it.name)],
+      });
+    } else {
+      set({
+        inventory: s.inventory.map((x, j) =>
+          j === i ? { ...x, equipped: false, ...(existing ? { stash: existing } : {}) } : x,
+        ),
+        attacks: s.attacks.filter((a) => a !== existing),
+      });
+    }
+  }
   function addItem(
     k: "abilities" | "rituals" | "attacks" | "inventory",
     base: Record<string, unknown> = {},
@@ -1133,7 +1162,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const catCount = [1, 2, 3, 4].map(
     (c) =>
       s.inventory
-        .filter((it) => (it.itemCategory ?? 0) === c)
+        .filter((it) => (itemCat(it) ?? 0) === c)
         .reduce((t, it) => t + Math.max(1, it.quantity ?? 1), 0) +
       weaponsInCombat.filter((w) => w.category === c).length,
   );
@@ -2489,8 +2518,11 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                       ) : undefined
                     }
                     chips={[
-                      it.category,
-                      it.itemCategory ? `Cat. ${CATEGORY_LABEL[it.itemCategory]}` : undefined,
+                      gearKind(it) ??
+                        (it.category && !/^categoria/i.test(it.category) ? it.category : undefined),
+                      itemCat(it) !== undefined
+                        ? `Cat. ${CATEGORY_LABEL[itemCat(it)!]}`
+                        : undefined,
                       it.weight !== undefined ? `${it.weight} esp.` : undefined,
                     ]}
                     dim={it.equipped === false}
@@ -2516,13 +2548,41 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             Usar
                           </button>
                         )}
-                        <Toggle
-                          on={it.equipped !== false}
-                          label={`${it.name} em uso`}
-                          onChange={(v) =>
-                            patchItem("inventory", i, { equipped: v ? undefined : false })
-                          }
-                        />
+                        {gearKind(it) === "Arma" || gearKind(it) === "Proteção" ? (
+                          <GearCheck
+                            on={
+                              gearKind(it) === "Arma"
+                                ? it.equipped !== false && hasAttack(it.name)
+                                : it.equipped !== false
+                            }
+                            label={
+                              gearKind(it) === "Arma"
+                                ? "Em mãos"
+                                : /escudo/i.test(it.name)
+                                  ? "Empunhado"
+                                  : "Vestida"
+                            }
+                            title={
+                              gearKind(it) === "Arma"
+                                ? "Marcado: arma em uso e na aba Combate"
+                                : "Marcado: a proteção soma na Defesa"
+                            }
+                            disabled={!!readOnly}
+                            onChange={(v) =>
+                              gearKind(it) === "Arma"
+                                ? toggleWeapon(i, v)
+                                : patchItem("inventory", i, { equipped: v ? undefined : false })
+                            }
+                          />
+                        ) : (
+                          <Toggle
+                            on={it.equipped !== false}
+                            label={`${it.name} em uso`}
+                            onChange={(v) =>
+                              patchItem("inventory", i, { equipped: v ? undefined : false })
+                            }
+                          />
+                        )}
                       </>
                     }
                     defaultOpen={newIndex?.key === "inventory" && newIndex.i === i}
@@ -3147,5 +3207,45 @@ function GrimoirePinned({
         </div>
       )}
     </div>
+  );
+}
+
+/** Categoria do item (0 a IV): a salva ou a do texto "Categoria II" vindo de importação. */
+function itemCat(it: Item): number | undefined {
+  if (it.itemCategory !== undefined) return it.itemCategory;
+  const m = /^categoria\s*(iv|iii|ii|i|0|\d)/i.exec(it.category ?? "");
+  if (!m) return undefined;
+  const v = m[1]!.toUpperCase();
+  return ({ "0": 0, I: 1, II: 2, III: 3, IV: 4 } as Record<string, number>)[v] ?? Number(v);
+}
+
+/** Caixinha de "em uso" das armas e proteções. */
+function GearCheck({
+  on,
+  label,
+  title,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  label: string;
+  title: string;
+  disabled: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label
+      title={title}
+      className={`flex cursor-pointer select-none items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${on ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/15 text-muted-foreground hover:text-foreground"}`}
+    >
+      <input
+        type="checkbox"
+        className="size-3.5 accent-[var(--primary)]"
+        checked={on}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      {label}
+    </label>
   );
 }

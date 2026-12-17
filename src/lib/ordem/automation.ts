@@ -4,7 +4,7 @@
 import type { Item, Named, Sheet, Skill } from "../sheets";
 import { CLASS_FEATURES, ORIGINS, TRAILS } from "./compendium";
 import { ITEMS } from "./items";
-import { upgradeMods } from "./item-mods";
+import { bookItem, gearKind, upgradeMods } from "./item-mods";
 import {
   ATTR_NAMES,
   MOD_TARGETS,
@@ -94,7 +94,11 @@ export function computeEffective(s: Sheet): Effective {
     for (const a of s.abilities) if (a.active !== false) add(a.name, "poder", a.mods);
     for (const it of s.inventory)
       if (it.equipped !== false)
-        add(it.name, "item", [...(it.mods ?? []), ...upgradeMods(it.upgrades)]);
+        add(it.name, "item", [
+          // proteção importada sem automação: usa a do livro (Defesa)
+          ...(it.mods ?? (gearKind(it) === "Proteção" ? (bookItem(it.name)?.mods ?? []) : [])),
+          ...upgradeMods(it.upgrades),
+        ]);
     // Rituais só contam enquanto estão ativos (ligados ao conjurar ou à mão)
     for (const r of s.rituals) if (r.active === true) add(r.name, "ritual", r.mods);
   }

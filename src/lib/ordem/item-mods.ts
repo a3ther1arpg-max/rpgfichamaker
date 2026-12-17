@@ -3,6 +3,7 @@
 // Modificações iguais não se acumulam. Resumos escritos para o site.
 
 import { CURSE_DATA, ITEMS } from "./items";
+import type { CompendiumItem } from "./types";
 import type { Element, Modifier } from "./types";
 
 /** Tipo de item que pode receber a modificação. */
@@ -321,4 +322,55 @@ export function consumableRoll(it: {
 }): string | undefined {
   if (/cicatrizante/i.test(it.name)) return "2d8+2";
   return /(\d+d\d+(?:\s*[+-]\s*\d+)?)/i.exec(it.notes ?? "")?.[1]?.replace(/\s+/g, "");
+}
+
+// ---------------- Armas e proteções ----------------
+
+const loose = (t: string) =>
+  fold(t)
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Item do livro com esse nome (ignora acento, maiúsculas e parênteses). */
+export function bookItem(name: string): CompendiumItem | undefined {
+  const k = loose(name);
+  return (
+    ITEMS.find((b) => loose(b.name) === k) ?? ITEMS.find((b) => k.startsWith(loose(b.name) + " "))
+  );
+}
+
+const WEAPON_NAME =
+  /\b(espada|faca|facao|machad|machete|pistola|revolver|fuzil|rifle|arco|besta|lanca|bastao|cajado|katana|martelo|marreta|adaga|punhal|foice|gadanho|chicote|soco ingles|metralhadora|espingarda|escopeta|submetralhadora|taco|acha|montante|corrente|nunchaku|maca|florete|lamina|sabre|tridente|clava|porrete|shotgun|carabina|sniper|arma)/;
+const PROTECTION_NAME = /\b(escudo|colete|armadura|capacete|blindad|protecao|couraca|elmo)/;
+
+export type GearKind = "Arma" | "Proteção" | "Munição" | null;
+
+/** Arma, proteção (inclui escudo) ou munição: pelo tipo salvo, pelo livro ou pelo nome. */
+export function gearKind(it: { name: string; category?: string | undefined }): GearKind {
+  const c = fold(it.category ?? "");
+  if (c.startsWith("arma")) return "Arma";
+  if (c.startsWith("prote")) return "Proteção";
+  if (c.startsWith("muni")) return "Munição";
+  if (c && !c.startsWith("categoria")) return null;
+  const b = bookItem(it.name);
+  if (b) return b.kind === "Arma" || b.kind === "Proteção" || b.kind === "Munição" ? b.kind : null;
+  const n = fold(it.name);
+  if (PROTECTION_NAME.test(n)) return "Proteção";
+  if (/^muni|cartucho|flecha|virote|pente/.test(n)) return "Munição";
+  if (WEAPON_NAME.test(n)) return "Arma";
+  return null;
+}
+
+/** Ataque da aba Combate para uma arma (estatísticas do livro, se houver). */
+export function attackForWeapon(name: string) {
+  const b = bookItem(name);
+  const ranged = !!b?.range && b.range !== "—";
+  return {
+    name,
+    test: ranged && !/Faca|Lança|Machadinha/.test(b?.name ?? "") ? "Pontaria" : "Luta",
+    damage: b?.damage ?? "",
+    critical: b?.critical ?? "",
+    ...(ranged ? { range: b!.range! } : {}),
+  };
 }

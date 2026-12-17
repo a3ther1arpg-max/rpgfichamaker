@@ -86,6 +86,8 @@ export type Item = {
   upgrades?: AppliedUpgrade[];
   /** em uso / equipado (padrão: sim) — itens fora de uso não aplicam automações */
   equipped?: boolean;
+  /** ataque guardado enquanto a arma está fora de uso (volta para Combate ao marcar) */
+  stash?: Attack;
   /** item que se gasta ao usar (granada, cicatrizante...); sem o campo, o site deduz pelo nome */
   consumable?: boolean;
   /** Grimório Ritualístico: título na capa e rituais escritos nele */

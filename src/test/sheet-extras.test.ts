@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ritualModes } from "@/lib/ordem/ritual-modes";
 import { syncProgression } from "@/lib/ordem/automation";
-import { isConsumable } from "@/lib/ordem/item-mods";
+import { attackForWeapon, gearKind, isConsumable } from "@/lib/ordem/item-mods";
 import { normalizeSheet, validateSheet, type Sheet } from "@/lib/sheets";
 
 const base = (patch: Partial<Sheet>): Sheet =>
@@ -88,5 +88,20 @@ describe("consumables and warnings", () => {
     });
     const { issues } = validateSheet(s, { autoFix: false });
     expect(issues.some((i) => /perícias treinadas/.test(i.message))).toBe(false);
+  });
+});
+
+describe("gear", () => {
+  it("recognizes weapons, shields and protections", () => {
+    expect(gearKind({ name: "Cajado", category: "Categoria 0" })).toBe("Arma");
+    expect(gearKind({ name: "Escudo" })).toBe("Proteção");
+    expect(gearKind({ name: "Colete à prova de balas" })).toBe("Proteção");
+    expect(gearKind({ name: "Espada Longa Amaldiçoada" })).toBe("Arma");
+    expect(gearKind({ name: "Lanterna tática" })).toBe(null);
+    expect(gearKind({ name: "Mochila militar", category: "Geral" })).toBe(null);
+  });
+  it("builds the attack from the book", () => {
+    expect(attackForWeapon("Acha")).toMatchObject({ test: "Luta", damage: "1d12", critical: "x3" });
+    expect(attackForWeapon("Pistola")).toMatchObject({ test: "Pontaria", damage: "1d12" });
   });
 });
