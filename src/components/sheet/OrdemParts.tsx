@@ -149,7 +149,7 @@ export function ModsEditor({
             >
               <input
                 type="checkbox"
-                className="accent-[oklch(0.56_0.2_22)]"
+                className="accent-[var(--primary)]"
                 checked={m.scaling === "perNex"}
                 onChange={(e) => patch(i, { scaling: e.target.checked ? "perNex" : "flat" })}
               />
@@ -218,7 +218,7 @@ export function Toggle({
       className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors ${on ? "border-primary/60 bg-primary/30" : "border-white/15 bg-white/5"}`}
     >
       <span
-        className={`absolute top-0.5 size-3.5 rounded-full transition-all duration-200 ${on ? "left-[18px] bg-primary shadow-[0_0_8px_oklch(0.56_0.2_22)]" : "left-0.5 bg-muted-foreground/70"}`}
+        className={`absolute top-0.5 size-3.5 rounded-full transition-all duration-200 ${on ? "left-[18px] bg-primary shadow-[0_0_8px_var(--primary)]" : "left-0.5 bg-muted-foreground/70"}`}
       />
     </button>
   );

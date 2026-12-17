@@ -68,6 +68,7 @@ import {
   type PickerEntry,
 } from "./OrdemParts";
 import { CharacterAvatar } from "./CharacterAvatar";
+import { DiceHex } from "./ThemeParts";
 
 export { OP_SKILLS };
 
@@ -153,7 +154,7 @@ function AttributeDiagram({
       <svg viewBox="0 0 100 100" className="absolute inset-0 size-full" aria-hidden>
         <defs>
           <radialGradient id="core" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="oklch(0.56 0.2 22 / 0.25)" />
+            <stop offset="0%" stopColor="color-mix(in oklch, var(--primary) 25%, transparent)" />
             <stop offset="100%" stopColor="transparent" />
           </radialGradient>
         </defs>
@@ -177,7 +178,7 @@ function AttributeDiagram({
             y1="50"
             x2={ATTR_POS[k]!.x}
             y2={ATTR_POS[k]!.y}
-            stroke="oklch(0.56 0.2 22 / 0.35)"
+            stroke="color-mix(in oklch, var(--primary) 35%, transparent)"
             strokeWidth="0.5"
           />
         ))}
@@ -186,7 +187,7 @@ function AttributeDiagram({
           cy="50"
           r="15"
           fill="oklch(0.13 0 0)"
-          stroke="oklch(0.56 0.2 22 / 0.7)"
+          stroke="color-mix(in oklch, var(--primary) 70%, transparent)"
           strokeWidth="0.8"
         />
         <circle
@@ -212,7 +213,7 @@ function AttributeDiagram({
             className="absolute -translate-x-1/2 -translate-y-1/2"
             style={{ left: `${p.x}%`, top: `${p.y}%` }}
           >
-            <div className="group relative flex size-[74px] flex-col items-center justify-center rounded-full border border-white/15 bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-all hover:scale-105 hover:border-primary/70 hover:shadow-[0_0_0_4px_oklch(0.115_0_0),0_0_18px_oklch(0.56_0.2_22/0.35)]">
+            <div className="group relative flex size-[74px] flex-col items-center justify-center rounded-full border border-white/15 bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-all hover:scale-105 hover:border-primary/70 hover:shadow-[0_0_0_4px_oklch(0.115_0_0),0_0_18px_color-mix(in_oklch,var(--primary)_35%,transparent)]">
               <input
                 type="number"
                 aria-label={p.label}
@@ -1340,7 +1341,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
               >
                 {t.l}
                 {tab === t.k && (
-                  <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary shadow-[0_0_8px_oklch(0.56_0.2_22)]" />
+                  <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]" />
                 )}
               </button>
             ))}
@@ -1362,9 +1363,14 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         {roll && (
           <div
             key={rollKey}
-            className={`animate-rise mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 ${roll.crit ? "border-primary/70 bg-primary/15 shadow-[0_0_24px_oklch(0.56_0.2_22/0.35)]" : "border-primary/30 bg-primary/[0.07]"}`}
+            className={`animate-rise mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 ${roll.crit ? "border-primary/70 bg-primary/15 shadow-[0_0_24px_var(--crimson-glow)]" : "border-primary/30 bg-primary/[0.07]"}`}
           >
-            <Dices className="size-5 shrink-0 animate-[spin_0.6s_ease-out_1] text-primary" />
+            <DiceHex
+              skin={s.diceSkin}
+              value={roll.total !== null && roll.total < 1000 ? roll.total : null}
+              className="size-11"
+              spin
+            />
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs text-muted-foreground">{roll.label}</div>
               {roll.detail && (
@@ -1397,7 +1403,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                     tab === "habilidades" ? "poderes" : tab === "rituais" ? "rituais" : "itens",
                   )
                 }
-                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground transition-all hover:bg-primary/20 hover:shadow-[0_0_14px_oklch(0.56_0.2_22/0.35)]"
+                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground transition-all hover:bg-primary/20 hover:shadow-[0_0_14px_color-mix(in_oklch,var(--primary)_35%,transparent)]"
               >
                 <BookOpen className="size-3.5 text-primary" /> Do livro
               </button>
@@ -1697,7 +1703,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                                           },
                                         })
                                       }
-                                      className={`size-3.5 rounded-full border transition-colors ${k < a.uses!.current ? "border-primary bg-primary shadow-[0_0_6px_oklch(0.56_0.2_22)]" : "border-white/20 bg-transparent"}`}
+                                      className={`size-3.5 rounded-full border transition-colors ${k < a.uses!.current ? "border-primary bg-primary shadow-[0_0_6px_var(--primary)]" : "border-white/20 bg-transparent"}`}
                                     />
                                   ))}
                                 </span>
@@ -1897,7 +1903,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         <label className="flex items-center gap-2 text-xs text-foreground">
                           <input
                             type="checkbox"
-                            className="accent-[oklch(0.56_0.2_22)]"
+                            className="accent-[var(--primary)]"
                             checked={!!r.grantsTemp}
                             onChange={(e) =>
                               patchItem("rituals", i, { grantsTemp: e.target.checked || undefined })
@@ -1926,7 +1932,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                               <label className="flex items-center gap-2 text-xs font-semibold text-foreground">
                                 <input
                                   type="checkbox"
-                                  className="accent-[oklch(0.56_0.2_22)]"
+                                  className="accent-[var(--primary)]"
                                   checked={!!v}
                                   onChange={(e) =>
                                     patchItem("rituals", i, {

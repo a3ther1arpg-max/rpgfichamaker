@@ -7,7 +7,12 @@ import { MOD_TARGETS, type Element, type Modifier, type ModTarget } from "./type
 
 export const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-export type ModSource = { name: string; kind: "poder" | "item" | "ritual"; mod: Modifier; amount: number };
+export type ModSource = {
+  name: string;
+  kind: "poder" | "item" | "ritual";
+  mod: Modifier;
+  amount: number;
+};
 
 export type Effective = {
   /** soma por alvo ("defense", "skill:Luta", "attr:AGI"...) */
@@ -124,10 +129,10 @@ export const ELEMENT_STYLE: Record<
     glow: "oklch(0.6 0.2 310 / 0.35)",
   },
   Medo: {
-    color: "oklch(0.95 0 0)",
-    bg: "linear-gradient(135deg, oklch(0.42 0 0 / 0.45), oklch(0.2 0 0 / 0.3) 60%, transparent)",
-    border: "oklch(0.9 0 0 / 0.4)",
-    glow: "oklch(1 0 0 / 0.25)",
+    color: "oklch(0.82 0.08 210)",
+    bg: "linear-gradient(135deg, oklch(0.34 0.05 215 / 0.5), oklch(0.18 0.02 225 / 0.3) 60%, transparent)",
+    border: "oklch(0.72 0.08 210 / 0.45)",
+    glow: "oklch(0.78 0.08 210 / 0.3)",
   },
 };
 

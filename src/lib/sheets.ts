@@ -116,6 +116,9 @@ export type Sheet = {
   automation?: boolean | undefined;
   /** limite de espaços definido à mão (senão, calculado pela Força) */
   spacesLimit?: number | undefined;
+  /** tema visual da ficha (elemento) e skin dos dados */
+  theme?: string | undefined;
+  diceSkin?: string | undefined;
   /** mostra o progresso como Nível (1-20) em vez de NEX (Ordem) */
   useLevel?: boolean | undefined;
   // Ameaças (kind = creature)
@@ -310,6 +313,18 @@ export function normalizeSheet(raw: unknown): Sheet {
     automation: o["automation"] === false ? false : undefined,
     spacesLimit:
       typeof o["spacesLimit"] === "number" && o["spacesLimit"] > 0 ? o["spacesLimit"] : undefined,
+    useLevel: o["useLevel"] === true ? true : undefined,
+    theme: typeof o["theme"] === "string" ? o["theme"] : undefined,
+    diceSkin: typeof o["diceSkin"] === "string" ? o["diceSkin"] : undefined,
+    vd: typeof o["vd"] === "number" ? o["vd"] : undefined,
+    creatureType: o["creatureType"] ? String(o["creatureType"]) : undefined,
+    element: o["element"] ? String(o["element"]) : undefined,
+    secondaryElements: strList(o["secondaryElements"]),
+    resistances: o["resistances"] ? String(o["resistances"]) : undefined,
+    sourceUrl:
+      typeof o["sourceUrl"] === "string" && /^https?:\/\//.test(o["sourceUrl"])
+        ? o["sourceUrl"]
+        : undefined,
   };
 }
 
@@ -425,36 +440,74 @@ export function validateSheet(
       }
       // Perícias treinadas: 2 da origem + as da classe (Combatente 3+INT, Especialista 7+INT, Ocultista 5+INT)
       const clsKey = Object.keys(OP_CLASS_SKILLS).find((c) => norm(s.className).includes(norm(c)));
-      const trainedCount = s.skills.filter((sk) => ["treinado", "veterano", "expert"].includes(norm(sk.grade))).length;
+      const trainedCount = s.skills.filter((sk) =>
+        ["treinado", "veterano", "expert"].includes(norm(sk.grade)),
+      ).length;
       if (clsKey) {
         const INT = s.attributes["INT"] ?? 0;
         const expected = 2 + OP_CLASS_SKILLS[clsKey]!.choose + INT;
-        const extraPowers = s.abilities.filter((a) => norm(a.name) === "treinamento em pericia").length * 2;
+        const extraPowers =
+          s.abilities.filter((a) => norm(a.name) === "treinamento em pericia").length * 2;
         if (trainedCount < expected) {
-          issues.push({ level: "aviso", message: `${trainedCount} perícias treinadas; ${clsKey} com INT ${INT} e origem deve ter ${expected} (2 da origem + ${OP_CLASS_SKILLS[clsKey]!.text}). Faltam ${expected - trainedCount}.` });
+          issues.push({
+            level: "aviso",
+            message: `${trainedCount} perícias treinadas; ${clsKey} com INT ${INT} e origem deve ter ${expected} (2 da origem + ${OP_CLASS_SKILLS[clsKey]!.text}). Faltam ${expected - trainedCount}.`,
+          });
         } else if (trainedCount > expected + extraPowers) {
-          issues.push({ level: "aviso", message: `${trainedCount} perícias treinadas; o esperado para ${clsKey} com INT ${INT} é ${expected}${extraPowers ? ` (+${extraPowers} de Treinamento em Perícia)` : ""}.` });
+          issues.push({
+            level: "aviso",
+            message: `${trainedCount} perícias treinadas; o esperado para ${clsKey} com INT ${INT} é ${expected}${extraPowers ? ` (+${extraPowers} de Treinamento em Perícia)` : ""}.`,
+          });
         }
         for (const f of OP_CLASS_SKILLS[clsKey]!.fixed) {
-          if (!s.skills.some((sk) => norm(sk.name) === norm(f) && norm(sk.grade) !== "destreinado" && sk.grade)) issues.push({ level: "aviso", message: `${clsKey} é sempre treinado em ${f}.` });
+          if (
+            !s.skills.some(
+              (sk) => norm(sk.name) === norm(f) && norm(sk.grade) !== "destreinado" && sk.grade,
+            )
+          )
+            issues.push({ level: "aviso", message: `${clsKey} é sempre treinado em ${f}.` });
         }
       }
       const origin = ORIGINS.find((o) => norm(o.name) === norm(s.origin));
-      if (s.origin && !origin) issues.push({ level: "aviso", message: `Origem "${s.origin}" não está no livro básico (confira o nome).` });
+      if (s.origin && !origin)
+        issues.push({
+          level: "aviso",
+          message: `Origem "${s.origin}" não está no livro básico (confira o nome).`,
+        });
       if (origin) {
         for (const f of origin.skills) {
-          if (!s.skills.some((sk) => norm(sk.name).startsWith(norm(f)) && sk.grade && norm(sk.grade) !== "destreinado")) issues.push({ level: "aviso", message: `A origem ${origin.name} dá treino em ${f}.` });
+          if (
+            !s.skills.some(
+              (sk) =>
+                norm(sk.name).startsWith(norm(f)) && sk.grade && norm(sk.grade) !== "destreinado",
+            )
+          )
+            issues.push({ level: "aviso", message: `A origem ${origin.name} dá treino em ${f}.` });
         }
-        if (!s.abilities.some((a) => norm(a.name) === norm(origin.power.name))) issues.push({ level: "aviso", message: `Falta o poder de origem "${origin.power.name}".` });
+        if (!s.abilities.some((a) => norm(a.name) === norm(origin.power.name)))
+          issues.push({
+            level: "aviso",
+            message: `Falta o poder de origem "${origin.power.name}".`,
+          });
       }
       if (s.trail) {
         const trail = TRAILS.find((t) => norm(t.name) === norm(s.trail));
-        if (!trail) issues.push({ level: "aviso", message: `Trilha "${s.trail}" não está no livro básico.` });
+        if (!trail)
+          issues.push({ level: "aviso", message: `Trilha "${s.trail}" não está no livro básico.` });
         else {
-          if (clsKey && trail.className !== clsKey) issues.push({ level: "erro", message: `A trilha ${trail.name} é de ${trail.className}, não de ${clsKey}.` });
-          if (s.level < 10) issues.push({ level: "erro", message: "Trilha só é escolhida em NEX 10%." });
+          if (clsKey && trail.className !== clsKey)
+            issues.push({
+              level: "erro",
+              message: `A trilha ${trail.name} é de ${trail.className}, não de ${clsKey}.`,
+            });
+          if (s.level < 10)
+            issues.push({ level: "erro", message: "Trilha só é escolhida em NEX 10%." });
           for (const p of trail.powers) {
-            if (p.nex <= s.level && !s.abilities.some((a) => norm(a.name) === norm(p.name))) issues.push({ level: "aviso", message: `Falta o poder de trilha "${p.name}" (NEX ${p.nex}%).` });
+            if (p.nex <= s.level && !s.abilities.some((a) => norm(a.name) === norm(p.name)))
+              issues.push({
+                level: "aviso",
+                message: `Falta o poder de trilha "${p.name}" (NEX ${p.nex}%).`,
+              });
           }
         }
       }

@@ -1,3 +1,4 @@
+import { sheetTheme } from "@/lib/themes";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/hooks/use-session";
@@ -22,7 +23,10 @@ export const Route = createFileRoute("/_app/fichas/")({
       { title: "Fichas — FichaMaker" },
       { name: "description", content: "Suas fichas de personagens, NPCs e criaturas de RPG." },
       { property: "og:title", content: "Fichas — FichaMaker" },
-      { property: "og:description", content: "Suas fichas de personagens, NPCs e criaturas de RPG." },
+      {
+        property: "og:description",
+        content: "Suas fichas de personagens, NPCs e criaturas de RPG.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -30,7 +34,15 @@ export const Route = createFileRoute("/_app/fichas/")({
   component: FichasPage,
 });
 
-type Row = { id: string; user_id: string; name: string; data: unknown; created_at: string; updated_at: string; is_public: boolean };
+type Row = {
+  id: string;
+  user_id: string;
+  name: string;
+  data: unknown;
+  created_at: string;
+  updated_at: string;
+  is_public: boolean;
+};
 
 const SYSTEMS: { k: SystemId; l: string }[] = [
   { k: "ordem", l: "Ordem Paranormal" },
@@ -53,7 +65,10 @@ function FichasPage() {
         .select("id, user_id, name, data, created_at, updated_at, is_public")
         .order("updated_at", { ascending: false });
       if (!full.error) return { rows: full.data as Row[], sharing: true };
-      const basic = await supabase.from("characters").select("id, user_id, name, data, created_at, updated_at").order("updated_at", { ascending: false });
+      const basic = await supabase
+        .from("characters")
+        .select("id, user_id, name, data, created_at, updated_at")
+        .order("updated_at", { ascending: false });
       if (basic.error) throw basic.error;
       return { rows: basic.data.map((r) => ({ ...r, is_public: false })) as Row[], sharing: false };
     },
@@ -78,24 +93,46 @@ function FichasPage() {
   const [scope, setScope] = useState<"mine" | "public">("mine");
   const [query, setQuery] = useState("");
 
-  const parsed = useMemo(() => rows.map((r) => ({ row: r, sheet: normalizeSheet(r.data) })), [rows]);
-  const inScope = parsed.filter(({ row }) => (scope === "mine" ? row.user_id === me : row.is_public));
-  const counts = Object.fromEntries(SYSTEMS.map((x) => [x.k, inScope.filter((p) => p.sheet.system === x.k).length])) as Record<SystemId, number>;
-  const list = inScope.filter(({ row, sheet }) => sheet.system === system && (!query || row.name.toLowerCase().includes(query.toLowerCase())));
+  const parsed = useMemo(
+    () => rows.map((r) => ({ row: r, sheet: normalizeSheet(r.data) })),
+    [rows],
+  );
+  const inScope = parsed.filter(({ row }) =>
+    scope === "mine" ? row.user_id === me : row.is_public,
+  );
+  const counts = Object.fromEntries(
+    SYSTEMS.map((x) => [x.k, inScope.filter((p) => p.sheet.system === x.k).length]),
+  ) as Record<SystemId, number>;
+  const list = inScope.filter(
+    ({ row, sheet }) =>
+      sheet.system === system && (!query || row.name.toLowerCase().includes(query.toLowerCase())),
+  );
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["characters"] });
 
   async function remove(id: string, name: string) {
     if (!confirm(`Excluir a ficha "${name}"? Esta ação não pode ser desfeita.`)) return;
-    queryClient.setQueryData(["characters"], (old: typeof data) => (old ? { ...old, rows: old.rows.filter((r) => r.id !== id) } : old));
+    queryClient.setQueryData(["characters"], (old: typeof data) =>
+      old ? { ...old, rows: old.rows.filter((r) => r.id !== id) } : old,
+    );
     const { error } = await supabase.from("characters").delete().eq("id", id);
     if (error) alert(`Falha ao excluir: ${error.message}`);
     void refresh();
   }
 
   async function togglePublic(r: Row) {
-    queryClient.setQueryData(["characters"], (old: typeof data) => (old ? { ...old, rows: old.rows.map((x) => (x.id === r.id ? { ...x, is_public: !r.is_public } : x)) } : old));
-    const { error } = await supabase.from("characters").update({ is_public: !r.is_public }).eq("id", r.id);
+    queryClient.setQueryData(["characters"], (old: typeof data) =>
+      old
+        ? {
+            ...old,
+            rows: old.rows.map((x) => (x.id === r.id ? { ...x, is_public: !r.is_public } : x)),
+          }
+        : old,
+    );
+    const { error } = await supabase
+      .from("characters")
+      .update({ is_public: !r.is_public })
+      .eq("id", r.id);
     if (error) alert(`Não foi possível mudar: ${error.message}`);
     void refresh();
   }
@@ -105,7 +142,13 @@ function FichasPage() {
     const name = r.user_id === me ? `${sheet.name} (cópia)` : sheet.name;
     const { data: row, error } = await supabase
       .from("characters")
-      .insert({ user_id: me, name, system: sheet.system, kind: sheet.kind, data: { ...sheet, name } as never })
+      .insert({
+        user_id: me,
+        name,
+        system: sheet.system,
+        kind: sheet.kind,
+        data: { ...sheet, name } as never,
+      })
       .select("id")
       .single();
     if (error) return alert(`Não foi possível duplicar: ${error.message}`);
@@ -115,10 +158,22 @@ function FichasPage() {
 
   async function create(sys: SystemId) {
     if (!me) return;
-    const { sheet } = validateSheet(normalizeSheet({ system: sys, name: "Novo personagem", className: sys === "ordem" ? "Combatente" : "Guerreiro" }));
+    const { sheet } = validateSheet(
+      normalizeSheet({
+        system: sys,
+        name: "Novo personagem",
+        className: sys === "ordem" ? "Combatente" : "Guerreiro",
+      }),
+    );
     const { data: row, error } = await supabase
       .from("characters")
-      .insert({ user_id: me, name: sheet.name, system: sys, kind: "character", data: sheet as never })
+      .insert({
+        user_id: me,
+        name: sheet.name,
+        system: sys,
+        kind: "character",
+        data: sheet as never,
+      })
       .select("id")
       .single();
     if (!error && row) navigate({ to: "/fichas/$id", params: { id: row.id } });
@@ -131,17 +186,24 @@ function FichasPage() {
       <div className="mx-auto w-full max-w-6xl px-5 py-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary/80">Personagens</p>
-            <h1 className="mt-1 font-logo text-3xl font-black tracking-tight text-foreground md:text-4xl">Fichas</h1>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-primary/80">
+              Personagens
+            </p>
+            <h1 className="mt-1 font-logo text-3xl font-black tracking-tight text-foreground md:text-4xl">
+              Fichas
+            </h1>
           </div>
           <div className="flex flex-wrap gap-2">
             <ImportSheetButton />
             <DropdownMenu>
               <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_-10px_var(--crimson-glow)] transition-all hover:brightness-110">
-                <Plus className="size-4" /> Nova ficha <ChevronDown className="size-3.5 opacity-80" />
+                <Plus className="size-4" /> Nova ficha{" "}
+                <ChevronDown className="size-3.5 opacity-80" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => create("ordem")}>Ordem Paranormal</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => create("ordem")}>
+                  Ordem Paranormal
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => create("t20")}>Tormenta20</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -155,7 +217,9 @@ function FichasPage() {
               key={x.k}
               onClick={() => setSystem(x.k)}
               className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${
-                system === x.k ? "border-primary/60 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"
+                system === x.k
+                  ? "border-primary/60 bg-primary/10 text-foreground"
+                  : "border-border text-muted-foreground hover:text-foreground"
               }`}
             >
               {x.l} <span className="ml-1 text-xs text-muted-foreground">{counts[x.k]}</span>
@@ -179,17 +243,26 @@ function FichasPage() {
           </div>
           <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-border bg-black/20 px-3 focus-within:border-primary/40">
             <Search className="size-4 text-muted-foreground" />
-            <input className="w-full bg-transparent py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none" placeholder="Buscar ficha" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input
+              className="w-full bg-transparent py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              placeholder="Buscar ficha"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
           <span className="text-sm font-semibold text-foreground">
-            {scope === "mine" ? "Fichas" : "Públicas"}: <span className="text-primary">{list.length}</span>
+            {scope === "mine" ? "Fichas" : "Públicas"}:{" "}
+            <span className="text-primary">{list.length}</span>
           </span>
         </div>
 
         {isLoading && (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-32 animate-pulse rounded-2xl border border-border bg-card/40" />
+              <div
+                key={i}
+                className="h-32 animate-pulse rounded-2xl border border-border bg-card/40"
+              />
             ))}
           </div>
         )}
@@ -214,31 +287,55 @@ function FichasPage() {
               s.system === "ordem"
                 ? [s.className, `NEX ${s.level}%`].filter(Boolean).join(" · ")
                 : s.system === "t20"
-                  ? [[s.race, s.className].filter(Boolean).join(" "), `Nível ${s.level}`].filter(Boolean).join(" · ")
+                  ? [[s.race, s.className].filter(Boolean).join(" "), `Nível ${s.level}`]
+                      .filter(Boolean)
+                      .join(" · ")
                   : `${KIND_LABEL[s.kind]} · Nível ${s.level}`;
             return (
               <div
                 key={r.id}
-                style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}
+                style={{
+                  animationDelay: `${Math.min(i, 12) * 35}ms`,
+                  ...(sheetTheme(s.theme)
+                    ? {
+                        backgroundImage: sheetTheme(s.theme)!.card,
+                        borderColor: sheetTheme(s.theme)!.accent,
+                        ["--primary" as string]: sheetTheme(s.theme)!.accent,
+                        ["--crimson-glow" as string]: sheetTheme(s.theme)!.glow,
+                      }
+                    : {}),
+                }}
                 className="group relative flex animate-rise overflow-hidden rounded-2xl border border-border bg-card/70 hover-crimson"
               >
                 <Link to="/fichas/$id" params={{ id: r.id }} className="block shrink-0">
-                  <CharacterAvatar name={s.name} image={s.image} className="h-full min-h-32 w-28 rounded-none border-0 border-r border-white/[0.06]" />
+                  <CharacterAvatar
+                    name={s.name}
+                    image={s.image}
+                    className="h-full min-h-32 w-28 rounded-none border-0 border-r border-white/[0.06]"
+                  />
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col p-4">
                   <div className="flex items-start gap-2">
                     <Link to="/fichas/$id" params={{ id: r.id }} className="min-w-0 flex-1">
-                      <h3 className="truncate text-lg font-semibold leading-tight text-foreground">{s.name}</h3>
-                      <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">{subtitle}</p>
+                      <h3 className="truncate text-lg font-semibold leading-tight text-foreground">
+                        {s.name}
+                      </h3>
+                      <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                        {subtitle}
+                      </p>
                     </Link>
                     <DropdownMenu>
-                      <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground" aria-label={`Opções de ${s.name}`}>
+                      <DropdownMenuTrigger
+                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+                        aria-label={`Opções de ${s.name}`}
+                      >
                         <Settings className="size-4" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-48">
                         {own && sharing && (
                           <DropdownMenuItem onClick={() => togglePublic(r)}>
-                            {r.is_public ? <Lock /> : <Globe />} {r.is_public ? "Tornar privada" : "Tornar pública"}
+                            {r.is_public ? <Lock /> : <Globe />}{" "}
+                            {r.is_public ? "Tornar privada" : "Tornar pública"}
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onClick={() => duplicate(r, s)}>
@@ -247,7 +344,10 @@ function FichasPage() {
                         {own && (
                           <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive focus:text-destructive [&_svg]:!text-destructive" onClick={() => remove(r.id, r.name)}>
+                            <DropdownMenuItem
+                              className="text-destructive focus:text-destructive [&_svg]:!text-destructive"
+                              onClick={() => remove(r.id, r.name)}
+                            >
                               <Trash2 /> Excluir
                             </DropdownMenuItem>
                           </>
@@ -255,7 +355,9 @@ function FichasPage() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
-                  <p className="mt-2 text-[11px] text-muted-foreground/80">Registrada em {new Date(r.created_at).toLocaleDateString("pt-BR")}</p>
+                  <p className="mt-2 text-[11px] text-muted-foreground/80">
+                    Registrada em {new Date(r.created_at).toLocaleDateString("pt-BR")}
+                  </p>
                   <div className="mt-auto flex items-center justify-between gap-2 pt-3">
                     {r.is_public ? (
                       <span className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-foreground">
@@ -266,7 +368,11 @@ function FichasPage() {
                         <Lock className="size-3" /> Privada
                       </span>
                     )}
-                    <Link to="/fichas/$id" params={{ id: r.id }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all hover:brightness-110">
+                    <Link
+                      to="/fichas/$id"
+                      params={{ id: r.id }}
+                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-all hover:brightness-110"
+                    >
                       Acessar ficha
                     </Link>
                   </div>
@@ -277,7 +383,8 @@ function FichasPage() {
         </div>
 
         <p className="mt-16 border-t border-border pt-5 text-center text-xs leading-relaxed text-muted-foreground/80">
-          Hoje as fichas completas são de Ordem Paranormal e Tormenta20. Quer outro sistema disponível? Entre em contato com o dono do site pelo{" "}
+          Hoje as fichas completas são de Ordem Paranormal e Tormenta20. Quer outro sistema
+          disponível? Entre em contato com o dono do site pelo{" "}
           <a href="/#feedback" className="text-primary hover:underline">
             formulário de feedback
           </a>
