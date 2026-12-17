@@ -268,7 +268,7 @@ export function DiceRoller() {
   return (
     <>
       {die && (
-        <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center">
+        <div className="pointer-events-none fixed inset-0 z-[85] flex items-center justify-center">
           <Die3D
             key={die.id}
             value={die.d20!}
@@ -282,7 +282,7 @@ export function DiceRoller() {
           />
         </div>
       )}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[71] flex flex-col items-end gap-2">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[86] flex flex-col items-end gap-2">
         {toasts.map((t) => (
           <ResultCard
             key={t.id}

@@ -8,6 +8,8 @@ import { RITUAL_COST } from "@/lib/ordem/compendium";
 import { asElement, fold } from "@/lib/ordem/automation";
 import { ElementIcon } from "./OrdemParts";
 import type { CompendiumRitual, Element } from "@/lib/ordem/types";
+import type { Ritual } from "@/lib/sheets";
+import { ritualModes, type RitualModeKey } from "@/lib/ordem/ritual-modes";
 
 /** Tinta de cada elemento no papel. */
 const INK: Record<Element, string> = {
@@ -20,6 +22,50 @@ const INK: Record<Element, string> = {
 
 /** Rituais que podem ir no grimório (1º e 2º círculos). */
 export const GRIMOIRE_RITUALS = RITUALS.filter((r) => r.circle <= 2);
+
+/** Ritual do livro no formato da ficha (o mesmo que o "Do livro" adiciona). */
+export function ritualFromBook(r: CompendiumRitual): Ritual {
+  return {
+    name: r.name,
+    circle: r.circle,
+    element: r.elements[0] ?? "Medo",
+    cost: `${RITUAL_COST[r.circle]} PE`,
+    execution: r.execution,
+    ...(/consumir manancial/i.test(r.name) ? { grantsTemp: true } : {}),
+    ...(/arma atroz/i.test(r.name)
+      ? {
+          mods: [
+            { target: "attack" as const, value: 2 },
+            { target: "critMargin" as const, value: 1 },
+          ],
+        }
+      : {}),
+    description: r.summary,
+    ...(r.range ? { range: r.range } : {}),
+    ...(r.target ? { target: r.target } : {}),
+    ...(r.duration ? { duration: r.duration } : {}),
+    ...(r.resistance ? { resistance: r.resistance } : {}),
+    ...(r.damage ? { damage: r.damage } : {}),
+    ...(r.discente
+      ? {
+          discente: {
+            cost: r.discente.cost,
+            ...(r.discente.damage ? { damage: r.discente.damage } : {}),
+            ...(r.discente.requires ? { requires: r.discente.requires } : {}),
+          },
+        }
+      : {}),
+    ...(r.verdadeiro
+      ? {
+          verdadeiro: {
+            cost: r.verdadeiro.cost,
+            ...(r.verdadeiro.damage ? { damage: r.verdadeiro.damage } : {}),
+            ...(r.verdadeiro.requires ? { requires: r.verdadeiro.requires } : {}),
+          },
+        }
+      : {}),
+  };
+}
 
 export const findRitual = (name: string) => RITUALS.find((r) => fold(r.name) === fold(name));
 
@@ -76,7 +122,16 @@ function Page({ side, children }: { side: "left" | "right"; children?: ReactNode
   );
 }
 
-function RitualPage({ r, n }: { r: CompendiumRitual; n: number }) {
+function RitualPage({
+  r,
+  n,
+  onCast,
+}: {
+  r: CompendiumRitual;
+  n: number;
+  onCast?: ((r: CompendiumRitual, mode: RitualModeKey) => void) | undefined;
+}) {
+  const modes = ritualModes(ritualFromBook(r));
   const el = asElement(r.elements[0]);
   const color = el ? INK[el] : "#5a1a1f";
   return (
@@ -114,7 +169,7 @@ function RitualPage({ r, n }: { r: CompendiumRitual; n: number }) {
             </div>
           ))}
       </dl>
-      <p className="mt-2 font-serif text-[clamp(11px,1.6vw,13.5px)] leading-relaxed first-letter:float-left first-letter:mr-1 first-letter:font-display first-letter:text-3xl first-letter:leading-none first-letter:text-[#5a1a1f]">
+      <p className="mt-2 min-h-0 overflow-y-auto font-serif [scrollbar-width:none] text-[clamp(11px,1.6vw,13.5px)] leading-relaxed first-letter:float-left first-letter:mr-1 first-letter:font-display first-letter:text-3xl first-letter:leading-none first-letter:text-[#5a1a1f]">
         {r.summary}
       </p>
       <div className="mt-auto space-y-1 text-[10.5px] leading-snug">
@@ -141,6 +196,27 @@ function RitualPage({ r, n }: { r: CompendiumRitual; n: number }) {
               .filter(Boolean)
               .join(" · ") || "versão máxima."}
           </p>
+        )}
+        {onCast && (
+          <div
+            className="flex flex-wrap items-center justify-center gap-1.5 border-t border-[#6b4a2a]/30 pt-1.5"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+          >
+            {modes.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => onCast(r, m.key)}
+                title={m.damage ? `Conjurar e rolar ${m.damage}` : `Conjurar (${m.label})`}
+                className="rounded-md border border-[#6b4a2a]/60 bg-[#5a1a1f]/10 px-2 py-0.5 text-[10.5px] font-semibold text-[#3a1a0a] transition-colors hover:bg-[#5a1a1f] hover:text-[#f3e3c0]"
+              >
+                {m.key === "normal" ? "Conjurar" : m.label}
+                {m.extra ? ` +${m.extra}` : ""}
+                {m.damage ? ` · ${m.damage}` : ""}
+              </button>
+            ))}
+          </div>
         )}
         <div className="pt-1 text-center text-[10px] text-[#6b4a2a]">— {n} —</div>
       </div>
@@ -172,8 +248,10 @@ export function GrimoireBook({
   owner,
   color,
   trim,
+  onCast,
   onClose,
 }: {
+  onCast?: ((r: CompendiumRitual, mode: RitualModeKey) => void) | undefined;
   color?: string | undefined;
   trim?: string | undefined;
   title?: string | undefined;
@@ -237,7 +315,9 @@ export function GrimoireBook({
       </div>
     ) : (
       <Page side="right">
-        {list[(i - 1) * 2] && <RitualPage r={list[(i - 1) * 2]!} n={(i - 1) * 2 + 1} />}
+        {list[(i - 1) * 2] && (
+          <RitualPage r={list[(i - 1) * 2]!} n={(i - 1) * 2 + 1} onCast={onCast} />
+        )}
       </Page>
     );
 
@@ -258,7 +338,7 @@ export function GrimoireBook({
     ) : (
       <Page side="left">
         {list[(i - 1) * 2 + 1] ? (
-          <RitualPage r={list[(i - 1) * 2 + 1]!} n={(i - 1) * 2 + 2} />
+          <RitualPage r={list[(i - 1) * 2 + 1]!} n={(i - 1) * 2 + 2} onCast={onCast} />
         ) : (
           <div className="flex h-full items-center justify-center font-display text-lg italic text-[#6b4a2a]/70">
             Fim

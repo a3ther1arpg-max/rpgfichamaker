@@ -49,7 +49,14 @@ import { RITUALS } from "@/lib/ordem/rituals";
 import { CATEGORY_LABEL, ITEMS } from "@/lib/ordem/items";
 import { emitRoll, type RollEvent } from "@/lib/roll-events";
 import { rollDamage as rollDamageExpr } from "@/lib/combat";
-import { COVERS, GRIMOIRE_RITUALS, GrimoireBook, coverColors } from "./Grimoire";
+import {
+  COVERS,
+  GRIMOIRE_RITUALS,
+  GrimoireBook,
+  coverColors,
+  findRitual,
+  ritualFromBook,
+} from "./Grimoire";
 import { adoptCompendium, adoptablePowers } from "@/lib/ordem/adopt";
 import { ritualModes, type RitualModeKey } from "@/lib/ordem/ritual-modes";
 import { consumableRoll, isConsumable, itemSlots, weaponEffect } from "@/lib/ordem/item-mods";
@@ -1082,46 +1089,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   function pickRitual(key: string) {
     const r = RITUALS[Number(key)]!;
     if (ownedRituals.has(fold(r.name))) return;
-    const ritual: Ritual = {
-      name: r.name,
-      circle: r.circle,
-      element: r.elements[0] ?? "Medo",
-      cost: `${RITUAL_COST[r.circle]} PE`,
-      execution: r.execution,
-      ...(/consumir manancial/i.test(r.name) ? { grantsTemp: true } : {}),
-      ...(/arma atroz/i.test(r.name)
-        ? {
-            mods: [
-              { target: "attack" as const, value: 2 },
-              { target: "critMargin" as const, value: 1 },
-            ],
-          }
-        : {}),
-      description: r.summary,
-      ...(r.range ? { range: r.range } : {}),
-      ...(r.target ? { target: r.target } : {}),
-      ...(r.duration ? { duration: r.duration } : {}),
-      ...(r.resistance ? { resistance: r.resistance } : {}),
-      ...(r.damage ? { damage: r.damage } : {}),
-      ...(r.discente
-        ? {
-            discente: {
-              cost: r.discente.cost,
-              ...(r.discente.damage ? { damage: r.discente.damage } : {}),
-              ...(r.discente.requires ? { requires: r.discente.requires } : {}),
-            },
-          }
-        : {}),
-      ...(r.verdadeiro
-        ? {
-            verdadeiro: {
-              cost: r.verdadeiro.cost,
-              ...(r.verdadeiro.damage ? { damage: r.verdadeiro.damage } : {}),
-              ...(r.verdadeiro.requires ? { requires: r.verdadeiro.requires } : {}),
-            },
-          }
-        : {}),
-    };
+    const ritual = ritualFromBook(r);
     set({ rituals: [...s.rituals, ritual] });
   }
   function pickItem(key: string) {
@@ -1602,6 +1570,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             rituals={s.inventory[grimoireAt]!.grimoire!.rituals}
             color={s.inventory[grimoireAt]!.grimoire!.color}
             trim={s.inventory[grimoireAt]!.grimoire!.trim}
+            onCast={(r, m) => cast(ritualFromBook(r), m === "normal" ? undefined : m)}
             owner={s.name}
             onClose={() => setGrimoireAt(null)}
           />
@@ -2102,6 +2071,17 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </span>
                 </div>
               </div>
+              {s.inventory.map((it, gi) =>
+                it.grimoire ? (
+                  <GrimoirePinned
+                    key={`g${gi}`}
+                    g={it.grimoire}
+                    skin={s.diceSkin}
+                    onOpen={() => setGrimoireAt(gi)}
+                    onCast={(r, m) => cast(ritualFromBook(r), m === "normal" ? undefined : m)}
+                  />
+                ) : null,
+              )}
               {listOf("rituals").map((r: Ritual, i) => {
                 const el = asElement(r.element);
                 const base = ritualBaseCost(r);
@@ -2394,7 +2374,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </ExpandCard>
                 ) : null;
               })}
-              {listOf("rituals").length === 0 && (
+              {listOf("rituals").length === 0 && !s.inventory.some((it) => it.grimoire) && (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   Nenhum ritual ainda.
                 </p>
@@ -3052,6 +3032,119 @@ function GrimoireEditor({
             ))}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/** Grimório fixado no topo da aba Rituais: abre o livro e conjura os rituais escritos nele. */
+function GrimoirePinned({
+  g,
+  skin,
+  onOpen,
+  onCast,
+}: {
+  g: NonNullable<Item["grimoire"]>;
+  skin?: string | undefined;
+  onOpen: () => void;
+  onCast: (r: NonNullable<ReturnType<typeof findRitual>>, mode: RitualModeKey) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const cover = coverColors(g.color, g.trim);
+  const list = g.rituals.map(findRitual).filter((r): r is NonNullable<typeof r> => !!r);
+  return (
+    <div
+      className="overflow-hidden rounded-xl border bg-card/70"
+      style={{ borderColor: `color-mix(in oklab, ${cover.trim} 45%, transparent)` }}
+    >
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={onOpen}
+          title="Abrir o grimório"
+          className="group flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <span
+            className="flex h-12 w-9 shrink-0 items-center justify-center rounded-r-md rounded-l-sm shadow-[2px_3px_8px_rgba(0,0,0,.6)] transition-transform group-hover:-rotate-6 group-hover:scale-105"
+            style={{
+              background: `linear-gradient(135deg, color-mix(in oklab, ${cover.base}, white 12%), ${cover.base} 60%, color-mix(in oklab, ${cover.base}, black 55%))`,
+              boxShadow: `inset 0 0 0 2px ${cover.trim}55, 2px 3px 8px rgba(0,0,0,.6)`,
+            }}
+          >
+            <BookOpen className="size-4" style={{ color: cover.trim }} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Grimório
+            </span>
+            <span className="block truncate font-display text-base font-bold text-foreground group-hover:text-primary">
+              {g.title || "Grimório"}
+            </span>
+            <span className="block text-[11px] text-muted-foreground">
+              {list.length} ritual(is) · ler um exige ação completa · clique para abrir
+            </span>
+          </span>
+        </button>
+        {list.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+          >
+            {open ? "Esconder" : "Ver rituais"}
+            <ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="animate-rise space-y-2 border-t border-white/10 p-3">
+          {list.map((r) => {
+            const el = asElement(r.elements[0]);
+            const modes = ritualModes(ritualFromBook(r));
+            return (
+              <div
+                key={r.name}
+                className="rounded-lg border border-white/10 bg-black/25 p-3"
+                style={elementCardStyle(r.elements[0])}
+              >
+                <div className="flex items-center gap-2">
+                  {el && <ElementIcon element={el} className="size-4 shrink-0" />}
+                  <span className="flex-1 text-sm font-semibold text-foreground">{r.name}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {r.circle}º · {RITUAL_COST[r.circle]} PE · {r.execution}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-foreground/85">{r.summary}</p>
+                <div className="mt-2">
+                  <RitualModeDice modes={modes} skin={skin} onCast={(k) => onCast(r, k)} />
+                </div>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs">
+                  {modes.map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => onCast(r, m.key)}
+                      className="flex items-center gap-1 font-semibold text-foreground hover:text-primary"
+                    >
+                      {m.key === "normal" ? (
+                        <>
+                          <Sparkles className="size-3.5" /> Conjurar
+                        </>
+                      ) : (
+                        <>
+                          {m.label} <span className="text-muted-foreground">(+{m.extra})</span>
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <p className="text-[10px] text-muted-foreground">
+            Para trocar os rituais, o nome ou a cor da capa: Inventário → Grimório → Editar.
+          </p>
+        </div>
       )}
     </div>
   );
