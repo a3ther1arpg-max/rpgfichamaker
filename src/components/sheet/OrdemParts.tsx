@@ -1,6 +1,6 @@
 // Peças da ficha de Ordem: ícones de elemento, editor de automações e o seletor do compêndio.
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Portal } from "@/components/Portal";
 import {
   BookOpen,
@@ -358,6 +358,8 @@ export type PickerEntry = {
   key: string;
   name: string;
   group: string;
+  /** subdivisão dentro do grupo (ex.: uma trilha da classe) */
+  sub?: string | undefined;
   subtitle?: string | undefined;
   summary?: string | undefined;
   element?: Element | undefined;
@@ -372,7 +374,9 @@ export function CompendiumPicker({
   onPick,
   onClose,
   owned,
+  initialGroup,
 }: {
+  initialGroup?: string | undefined;
   title: string;
   entries: PickerEntry[];
   groups: string[];
@@ -381,7 +385,20 @@ export function CompendiumPicker({
   owned?: Set<string>;
 }) {
   const [q, setQ] = useState("");
-  const [group, setGroup] = useState<string>("Todos");
+  const [group, setGroupRaw] = useState<string>(
+    initialGroup && groups.includes(initialGroup) ? initialGroup : "Todos",
+  );
+  const [sub, setSub] = useState<string | null>(null);
+  const setGroup = (g: string) => {
+    setGroupRaw(g);
+    setSub(null);
+  };
+  const subs = useMemo(() => {
+    const seen: string[] = [];
+    for (const e of entries)
+      if (e.group === group && e.sub && !seen.includes(e.sub)) seen.push(e.sub);
+    return seen;
+  }, [entries, group]);
   const [element, setElement] = useState<Element | undefined>();
   const [added, setAdded] = useState<Set<string>>(new Set());
   const list = useMemo(
@@ -389,12 +406,13 @@ export function CompendiumPicker({
       entries.filter(
         (e) =>
           (group === "Todos" || e.group === group) &&
+          (!sub || e.sub === sub) &&
           (!element || e.element === element) &&
           (!q || fold(`${e.name} ${e.summary ?? ""} ${e.subtitle ?? ""}`).includes(fold(q))),
       ),
-    [entries, group, element, q],
+    [entries, group, sub, element, q],
   );
-  const hasElements = entries.some((e) => e.element);
+  const hasElements = entries.some((e) => e.element && (group === "Todos" || e.group === group));
   return (
     <Portal>
       <div
@@ -442,6 +460,29 @@ export function CompendiumPicker({
                 </button>
               ))}
             </div>
+            {subs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {[null, ...subs].map((x) => {
+                  const on = sub === x;
+                  const isTrail = x?.startsWith("Trilha: ");
+                  return (
+                    <button
+                      key={x ?? "tudo"}
+                      type="button"
+                      onClick={() => setSub(x)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${on ? "border-primary bg-primary text-primary-foreground" : isTrail ? "border-primary/30 bg-primary/[0.06] text-foreground hover:border-primary/60" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {x === null ? "Tudo" : isTrail ? x.slice(8) : x}
+                      {x !== null && (
+                        <span className="ml-1 opacity-60">
+                          {entries.filter((e) => e.group === group && e.sub === x).length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {hasElements && <ElementSelect value={element} onChange={setElement} />}
           </div>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
@@ -451,58 +492,74 @@ export function CompendiumPicker({
             {list.map((e, i) => {
               const st = e.element ? ELEMENT_STYLE[e.element] : null;
               const done = added.has(e.key) || owned?.has(fold(e.name));
+              const header =
+                group !== "Todos" && !sub && e.sub && e.sub !== list[i - 1]?.sub ? e.sub : null;
               return (
-                <button
-                  key={e.key}
-                  type="button"
-                  onClick={() => {
-                    onPick(e.key);
-                    setAdded((s) => new Set(s).add(e.key));
-                  }}
-                  style={{
-                    animationDelay: `${Math.min(i, 15) * 18}ms`,
-                    ...(st ? { background: st.bg, borderColor: st.border } : {}),
-                  }}
-                  className="group flex w-full animate-rise items-start gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-left transition-all hover:-translate-y-px hover:border-primary/50"
-                >
-                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/40">
-                    <ElementIcon element={e.element} className="size-4 text-primary" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{e.name}</span>
-                      {e.chips
-                        ?.filter((c): c is string => !!c)
-                        .map((c) => (
-                          <span
-                            key={c}
-                            className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-muted-foreground"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                    </span>
-                    {e.subtitle && (
-                      <span className="block text-[11px] text-muted-foreground">{e.subtitle}</span>
-                    )}
-                    {e.summary && (
-                      <span className="mt-1 block text-xs leading-relaxed text-foreground/75">
-                        {e.summary}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    className={`mt-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${done ? "bg-primary/20 text-primary" : "text-muted-foreground group-hover:text-primary"}`}
+                <Fragment key={e.key}>
+                  {header && (
+                    <button
+                      type="button"
+                      onClick={() => setSub(header)}
+                      className="flex w-full items-center gap-2 pt-2 text-left text-[11px] font-bold uppercase tracking-[0.18em] text-primary hover:underline"
+                    >
+                      {header}
+                      <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
+                    </button>
+                  )}
+                  <button
+                    key={e.key}
+                    type="button"
+                    onClick={() => {
+                      onPick(e.key);
+                      setAdded((s) => new Set(s).add(e.key));
+                    }}
+                    style={{
+                      animationDelay: `${Math.min(i, 15) * 18}ms`,
+                      ...(st ? { background: st.bg, borderColor: st.border } : {}),
+                    }}
+                    className="group flex w-full animate-rise items-start gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-left transition-all hover:-translate-y-px hover:border-primary/50"
                   >
-                    {done ? (
-                      "Na ficha"
-                    ) : (
-                      <>
-                        <Plus className="size-3" /> Adicionar
-                      </>
-                    )}
-                  </span>
-                </button>
+                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/40">
+                      <ElementIcon element={e.element} className="size-4 text-primary" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">{e.name}</span>
+                        {e.chips
+                          ?.filter((c): c is string => !!c)
+                          .map((c) => (
+                            <span
+                              key={c}
+                              className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                      </span>
+                      {e.subtitle && (
+                        <span className="block text-[11px] text-muted-foreground">
+                          {e.subtitle}
+                        </span>
+                      )}
+                      {e.summary && (
+                        <span className="mt-1 block text-xs leading-relaxed text-foreground/75">
+                          {e.summary}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={`mt-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${done ? "bg-primary/20 text-primary" : "text-muted-foreground group-hover:text-primary"}`}
+                    >
+                      {done ? (
+                        "Na ficha"
+                      ) : (
+                        <>
+                          <Plus className="size-3" /> Adicionar
+                        </>
+                      )}
+                    </span>
+                  </button>
+                </Fragment>
               );
             })}
           </div>

@@ -41,6 +41,7 @@ import {
   ALL_POWERS,
   CLASS_FEATURES,
   ORIGINS,
+  OP_CLASS_NAMES,
   PATENTS,
   RITUAL_COST,
   TRAILS,
@@ -1030,21 +1031,84 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const ownedRituals = useMemo(() => new Set(s.rituals.map((a) => fold(a.name))), [s.rituals]);
   const ownedItems = useMemo(() => new Set(s.inventory.map((a) => fold(a.name))), [s.inventory]);
 
-  const powerEntries: PickerEntry[] = useMemo(
-    () =>
-      ALL_POWERS.map((p, i) => ({
-        key: String(i),
-        name: p.name,
-        group: ABILITY_TAGS.find((t) => t.key === p.tag)!.label,
-        subtitle:
-          [p.className, p.prereq && `Pré-requisito: ${p.prereq}`].filter(Boolean).join(" · ") ||
-          undefined,
-        summary: p.summary,
-        element: p.element,
-        chips: [p.mods?.length ? "automático" : undefined],
-      })),
-    [],
-  );
+  /** Poderes do livro: por classe (habilidades, poderes e cada trilha), origens e paranormais. */
+  const powerEntries: PickerEntry[] = useMemo(() => {
+    const out: PickerEntry[] = [];
+    const extra = (p: (typeof ALL_POWERS)[number]) => [p.mods?.length ? "automático" : undefined];
+    for (const cls of OP_CLASS_NAMES) {
+      (CLASS_FEATURES[cls] ?? []).forEach((f, j) =>
+        out.push({
+          key: `f:${cls}:${j}`,
+          name: f.name,
+          group: cls,
+          sub: "Habilidades de classe",
+          subtitle: `NEX ${f.nex}%`,
+          summary: f.summary,
+        }),
+      );
+      ALL_POWERS.forEach((p, i) => {
+        if (p.tag !== "Classe" || p.className !== cls) return;
+        out.push({
+          key: String(i),
+          name: p.name,
+          group: cls,
+          sub: "Poderes de classe",
+          subtitle: p.prereq ? `Pré-requisito: ${p.prereq}` : undefined,
+          summary: p.summary,
+          element: p.element,
+          chips: extra(p),
+        });
+      });
+      for (const tr of TRAILS.filter((x) => x.className === cls))
+        for (const tp of tr.powers) {
+          const i = ALL_POWERS.findIndex((p) => p.tag === "Trilha" && p.name === tp.name);
+          if (i < 0) continue;
+          out.push({
+            key: String(i),
+            name: tp.name,
+            group: cls,
+            sub: `Trilha: ${tr.name}`,
+            subtitle: `${tr.name} · NEX ${tp.nex}%`,
+            summary: tp.summary,
+            chips: extra(ALL_POWERS[i]!),
+          });
+        }
+    }
+    ALL_POWERS.forEach((p, i) => {
+      if (p.tag === "Origem") {
+        const o = ORIGINS.find((x) => x.power.name === p.name);
+        out.push({
+          key: String(i),
+          name: p.name,
+          group: "Origens",
+          subtitle: o
+            ? `Origem: ${o.name}${o.skills.length ? ` · perícias: ${o.skills.join(" e ")}` : ""}`
+            : undefined,
+          summary: o?.power.summary ?? p.summary,
+          chips: extra(p),
+        });
+      } else if (p.tag === "Paranormal")
+        out.push({
+          key: String(i),
+          name: p.name,
+          group: "Poderes paranormais",
+          subtitle: p.prereq ? `Pré-requisito: ${p.prereq}` : undefined,
+          summary: p.summary,
+          element: p.element,
+          chips: extra(p),
+        });
+      else if (p.tag === "Geral" || (p.tag === "Classe" && !p.className))
+        out.push({
+          key: String(i),
+          name: p.name,
+          group: "Gerais",
+          summary: p.summary,
+          element: p.element,
+          chips: extra(p),
+        });
+    });
+    return out;
+  }, []);
   const ritualEntries: PickerEntry[] = useMemo(
     () =>
       RITUALS.map((r, i) => ({
@@ -1093,6 +1157,18 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   );
 
   function pickPower(key: string) {
+    if (key.startsWith("f:")) {
+      const [, cls, j] = key.split(":");
+      const f = CLASS_FEATURES[cls!]?.[Number(j)];
+      if (!f || ownedPowers.has(fold(f.name))) return;
+      upd({
+        abilities: [
+          ...s.abilities,
+          { name: f.name, description: f.summary, tag: "Classe", source: `Classe: ${cls}` },
+        ],
+      });
+      return;
+    }
     const p = ALL_POWERS[Number(key)]!;
     if (ownedPowers.has(fold(p.name))) return;
     // Primeiro poder de uma trilha: a trilha da ficha passa a ser essa
@@ -2774,7 +2850,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         <CompendiumPicker
           title="Poderes — regras básicas"
           entries={powerEntries}
-          groups={ABILITY_TAGS.map((t) => t.label)}
+          groups={[
+            ...OP_CLASS_NAMES,
+            "Origens",
+            "Poderes paranormais",
+            ...(powerEntries.some((e) => e.group === "Gerais") ? ["Gerais"] : []),
+          ]}
+          initialGroup={OP_CLASS_NAMES.find((c) => fold(s.className ?? "").includes(fold(c)))}
           owned={ownedPowers}
           onPick={pickPower}
           onClose={() => setPicker(null)}
