@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   Backpack,
   BookOpen,
+  Check,
+  Pencil,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -65,6 +67,8 @@ import {
   consumableRoll,
   gearKind,
   isConsumable,
+  itemDisplayName,
+  needsElement,
   itemSlots,
   weaponEffect,
 } from "@/lib/ordem/item-mods";
@@ -91,6 +95,7 @@ import {
 } from "@/lib/ordem/automation";
 import {
   CompendiumPicker,
+  ElementMultiSelect,
   DesconjuracaoMark,
   ElementChip,
   ElementIcon,
@@ -182,10 +187,23 @@ function AttributeDiagram({
   set,
   eff,
   onRoll,
+  readOnly,
 }: Props & { eff: Effective; onRoll: (attr: string) => void }) {
   const keys = Object.keys(ATTR_POS);
+  const [editing, setEditing] = useState(false);
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[300px] select-none">
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={() => setEditing(!editing)}
+          title={editing ? "Concluir edição" : "Editar atributos"}
+          aria-label={editing ? "Concluir edição" : "Editar atributos"}
+          className={`absolute -right-1 top-0 z-10 flex size-8 items-center justify-center rounded-full border transition-colors ${editing ? "border-primary bg-primary text-primary-foreground" : "border-white/15 bg-black/50 text-muted-foreground hover:border-primary/60 hover:text-foreground"}`}
+        >
+          {editing ? <Check className="size-4" /> : <Pencil className="size-3.5" />}
+        </button>
+      )}
       <svg viewBox="0 0 100 100" className="absolute inset-0 size-full" aria-hidden>
         <defs>
           <radialGradient id="core" cx="50%" cy="50%" r="50%">
@@ -248,24 +266,35 @@ function AttributeDiagram({
             className="absolute -translate-x-1/2 -translate-y-1/2"
             style={{ left: `${p.x}%`, top: `${p.y}%` }}
           >
-            <div className="group relative flex size-[74px] flex-col items-center justify-center rounded-full border border-white/15 bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-all hover:scale-105 hover:border-primary/70 hover:shadow-[0_0_0_4px_oklch(0.115_0_0),0_0_18px_color-mix(in_oklch,var(--primary)_35%,transparent)]">
-              <input
-                type="number"
-                aria-label={p.label}
-                className="w-12 bg-transparent text-center font-display text-2xl font-bold leading-none text-foreground focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                value={s.attributes[k] ?? 0}
-                onChange={(e) =>
-                  set({ attributes: { ...s.attributes, [k]: Number(e.target.value) } })
-                }
-              />
-              <button
-                type="button"
-                onClick={() => onRoll(k)}
-                className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-muted-foreground hover:text-primary"
-                title={`Rolar ${p.label}`}
-              >
+            <div
+              role={editing ? undefined : "button"}
+              tabIndex={editing ? undefined : 0}
+              onClick={editing ? undefined : () => onRoll(k)}
+              onKeyDown={(e) => !editing && e.key === "Enter" && onRoll(k)}
+              title={editing ? p.label : `Rolar ${p.label}`}
+              className={`group relative flex size-[74px] flex-col items-center justify-center rounded-full border bg-[oklch(0.14_0_0)] shadow-[0_0_0_4px_oklch(0.115_0_0)] transition-all ${editing ? "border-primary/60" : "cursor-pointer border-white/15 hover:scale-105 hover:border-primary/70 hover:shadow-[0_0_0_4px_oklch(0.115_0_0),0_0_18px_color-mix(in_oklch,var(--primary)_35%,transparent)] active:scale-95"}`}
+            >
+              {editing ? (
+                <input
+                  type="number"
+                  autoFocus={k === "AGI"}
+                  aria-label={p.label}
+                  className="w-12 rounded bg-white/5 text-center font-display text-2xl font-bold leading-none text-foreground focus:outline-none focus:ring-1 focus:ring-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                  value={s.attributes[k] ?? 0}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) =>
+                    set({ attributes: { ...s.attributes, [k]: Number(e.target.value) } })
+                  }
+                  onKeyDown={(e) => e.key === "Enter" && setEditing(false)}
+                />
+              ) : (
+                <span className="font-display text-2xl font-bold leading-none text-foreground">
+                  {s.attributes[k] ?? 0}
+                </span>
+              )}
+              <span className="mt-0.5 text-[9px] font-bold tracking-[0.14em] text-muted-foreground group-hover:text-primary">
                 {k}
-              </button>
+              </span>
               {bonus !== 0 && (
                 <span
                   className="absolute -right-1 -top-1 rounded-full border border-primary/50 bg-primary/25 px-1.5 text-[10px] font-bold text-primary"
@@ -1394,6 +1423,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           set={upd}
           eff={eff}
           onRoll={(k) => show(rollOrdemTest(k, eff.attributes[k] ?? 0, 0))}
+          readOnly={!!readOnly}
         />
 
         <div className="grid grid-cols-3 gap-2 text-center">
@@ -2586,10 +2616,22 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                 matches(it.name) ? (
                   <ExpandCard
                     key={i}
-                    title={it.quantity && it.quantity > 1 ? `${it.name} ×${it.quantity}` : it.name}
-                    style={elementCardStyle(it.element)}
+                    title={
+                      it.quantity && it.quantity > 1
+                        ? `${itemDisplayName(it.name)} ×${it.quantity}`
+                        : itemDisplayName(it.name)
+                    }
+                    style={elementCardStyle(
+                      it.element ?? (it.elements?.length === 1 ? it.elements[0] : undefined),
+                    )}
                     icon={
-                      it.element ? (
+                      it.elements?.length ? (
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          {it.elements.map((el) => (
+                            <ElementIcon key={el} element={el} className="size-3.5" />
+                          ))}
+                        </span>
+                      ) : it.element ? (
                         <ElementIcon element={it.element} className="size-3.5 shrink-0" />
                       ) : undefined
                     }
@@ -2707,17 +2749,31 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             onChange={(v) => patchItem("inventory", i, { weight: Number(v) || 0 })}
                           />
                         </div>
-                        {(it.category === "Item Amaldiçoado" || it.element) && (
+                        {needsElement(it.name) && (
                           <div>
-                            <span className={label}>Elemento</span>
+                            <span className={label}>Elementos</span>
                             <div className="mt-1">
-                              <ElementSelect
-                                value={it.element}
-                                onChange={(v) => patchItem("inventory", i, { element: v })}
+                              <ElementMultiSelect
+                                value={it.elements}
+                                onChange={(v) =>
+                                  patchItem("inventory", i, { elements: v.length ? v : undefined })
+                                }
                               />
                             </div>
                           </div>
                         )}
+                        {!needsElement(it.name) &&
+                          (it.category === "Item Amaldiçoado" || it.element) && (
+                            <div>
+                              <span className={label}>Elemento</span>
+                              <div className="mt-1">
+                                <ElementSelect
+                                  value={it.element}
+                                  onChange={(v) => patchItem("inventory", i, { element: v })}
+                                />
+                              </div>
+                            </div>
+                          )}
                         {it.grimoire && (
                           <GrimoireEditor
                             value={it.grimoire}
@@ -2765,6 +2821,27 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   >
                     <div className="space-y-2">
                       {it.element && <ElementChip element={it.element} />}
+                      {needsElement(it.name) && (
+                        <div>
+                          <div className={label}>
+                            Elementos{" "}
+                            {!it.elements?.length && (
+                              <span className="normal-case tracking-normal text-primary">
+                                — escolha um ou mais
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1">
+                            <ElementMultiSelect
+                              value={it.elements}
+                              readOnly={readOnly}
+                              onChange={(v) =>
+                                patchItem("inventory", i, { elements: v.length ? v : undefined })
+                              }
+                            />
+                          </div>
+                        </div>
+                      )}
                       <UpgradeChips list={it.upgrades} />
                       {it.grimoire && (
                         <p className="text-xs text-foreground/80">

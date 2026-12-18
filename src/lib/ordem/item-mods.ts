@@ -374,3 +374,13 @@ export function attackForWeapon(name: string) {
     ...(ranged ? { range: b!.range! } : {}),
   };
 }
+
+/** Item que é de um (ou mais) elementos à escolha: componentes ritualísticos, amarras, scanner... */
+export function needsElement(name: string) {
+  return /\(elemento\)|componentes? ritual|amarras|scanner de manifesta|emissor de pulsos/.test(
+    fold(name),
+  );
+}
+
+/** Nome sem o "(elemento)" do livro. */
+export const itemDisplayName = (name: string) => name.replace(/\s*\(elemento\)\s*/i, " ").trim();

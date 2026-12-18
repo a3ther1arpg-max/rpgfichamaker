@@ -81,6 +81,8 @@ export type Item = {
   /** categoria do item de 0 a 4 (I-IV), usada nos limites da patente */
   itemCategory?: number;
   element?: Element;
+  /** elementos escolhidos (componentes ritualísticos, amarras, scanner...) */
+  elements?: Element[];
   mods?: Modifier[];
   /** modificações e maldições aplicadas ao item */
   upgrades?: AppliedUpgrade[];

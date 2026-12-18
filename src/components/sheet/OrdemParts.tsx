@@ -144,6 +144,48 @@ export function ElementSelect({
   );
 }
 
+/** Vários elementos (itens como componentes ritualísticos, amarras, scanner). */
+export function ElementMultiSelect({
+  value,
+  onChange,
+  readOnly,
+}: {
+  value?: Element[] | undefined;
+  onChange: (v: Element[]) => void;
+  readOnly?: boolean | undefined;
+}) {
+  const list = value ?? [];
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {ELEMENTS.map((el) => {
+        const on = list.includes(el);
+        const st = ELEMENT_STYLE[el];
+        return (
+          <button
+            key={el}
+            type="button"
+            disabled={readOnly}
+            onClick={() => onChange(on ? list.filter((x) => x !== el) : [...list, el])}
+            className="flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all disabled:cursor-default"
+            style={
+              on
+                ? {
+                    borderColor: st.border,
+                    color: st.color,
+                    background: st.bg,
+                    boxShadow: `0 0 12px ${st.glow}`,
+                  }
+                : { borderColor: "oklch(1 0 0 / 0.1)", color: "oklch(0.6 0 0)", opacity: 0.7 }
+            }
+          >
+            <ElementIcon element={el} className="size-3" /> {el}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const TARGET_GROUPS: { label: string; items: { key: ModTarget; label: string }[] }[] = [
   { label: "Combate e regras", items: MOD_TARGETS.filter((m) => !m.key.startsWith("attr:")) },
   { label: "Atributos", items: MOD_TARGETS.filter((m) => m.key.startsWith("attr:")) },
