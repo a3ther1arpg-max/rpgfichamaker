@@ -37,7 +37,7 @@ function CombatesPage() {
   const [scene, setScene] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const { data: combats = [] } = useQuery({
+  const { data: combatsData } = useQuery({
     queryKey: ["combats"],
     queryFn: async () => {
       const { data, error } = await supabase.from("combats").select("id, title, state, updated_at").order("updated_at", { ascending: false });
@@ -45,8 +45,11 @@ function CombatesPage() {
       return data;
     },
   });
-  const { data: sheets = [] } = useQuery({
-    queryKey: ["characters"],
+  const combats = Array.isArray(combatsData) ? combatsData : [];
+  // Chave própria: a página de Fichas guarda outro formato em ["characters"]
+  // (dividir a chave quebrava esta página com "filter is not a function").
+  const { data: sheetsData } = useQuery({
+    queryKey: ["characters", "combat-picker"],
     queryFn: async () => {
       const { data: u } = await supabase.auth.getUser();
       const { data, error } = await supabase
@@ -58,6 +61,7 @@ function CombatesPage() {
       return data;
     },
   });
+  const sheets = Array.isArray(sheetsData) ? sheetsData : [];
 
   async function create() {
     if (!threatName.trim() && !threatSheet && !threatUrl.trim()) return alert("Escolha uma ameaça (nome, link ou ficha).");
