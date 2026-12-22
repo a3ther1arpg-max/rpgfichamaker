@@ -78,7 +78,11 @@ const TOOL_LABEL: Record<string, string> = {
   roll_attack: "Rolando ataque",
   next_turn: "Próximo turno",
   remove_combatant: "Removendo combatente",
-  end_combat: "Encerrando combate",
+  end_combat: "Encerrando a sessão",
+  use_ability: "Conferindo e usando habilidade",
+  move: "Movendo",
+  set_positions: "Posicionando",
+  roll_dice: "Rolando dados",
 };
 
 /** Resumo de uma linha das rolagens da resposta (ex.: "Ataque: acertou, 34 de dano · 2 testes"). */
@@ -103,6 +107,17 @@ function rollSummary(parts: Record<string, unknown>[]) {
 function ToolPart({ part }: { part: Record<string, unknown> }) {
   const name = String(part["type"]).replace("tool-", "");
   const done = part["state"] === "output-available";
+  const out = part["output"] as { blocked?: boolean; reason?: string } | undefined;
+  if (done && out?.blocked) {
+    return (
+      <div className="my-1.5 flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100 animate-rise">
+        <Lock className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          <b>Ação recusada pelas regras:</b> {out.reason}
+        </span>
+      </div>
+    );
+  }
   if (name === "roll_test" && done) {
     const o = part["output"] as { label?: string; rule?: string; dice?: number[]; kept?: number; bonus?: number; total?: number; dc?: number; success?: boolean };
     return (
@@ -126,8 +141,9 @@ function ToolPart({ part }: { part: Record<string, unknown> }) {
       hit?: boolean | null;
       critical?: boolean;
       crit?: string;
-      damage?: { dice: number[]; multiplier: number; flat: number; total: number; error?: string } | null;
+      damage?: { dice: number[]; multiplier: number; flat?: number; fixed?: string | null; total: number; error?: string } | null;
       applied?: number | null;
+      rd?: number | null;
     };
     return (
       <div className={`my-1.5 rounded-xl border px-3 py-2 text-xs text-foreground animate-rise ${o.critical ? "border-primary/60 bg-primary/10" : "border-white/10 bg-black/30"}`}>
@@ -147,8 +163,8 @@ function ToolPart({ part }: { part: Record<string, unknown> }) {
         {o.damage && !o.damage.error && (
           <div className="mt-0.5 text-muted-foreground">
             Dano{o.damage.multiplier > 1 ? ` crítico (dados ×${o.damage.multiplier})` : ""}: [{o.damage.dice.join(", ")}]
-            {o.damage.flat ? ` ${o.damage.flat >= 0 ? "+" : "−"} ${Math.abs(o.damage.flat)}` : ""} = <b className="text-sm text-primary">{o.damage.total}</b>
-            {o.applied != null && o.applied !== o.damage.total ? ` (aplicado ${o.applied} após resistência)` : ""}
+            {o.damage.fixed ? ` + ${o.damage.fixed}` : o.damage.flat ? ` ${o.damage.flat >= 0 ? "+" : "−"} ${Math.abs(o.damage.flat)}` : ""} = <b className="text-sm text-primary">{o.damage.total}</b>
+            {o.applied != null && o.applied !== o.damage.total ? ` (aplicado ${o.applied}${o.rd ? ` — RD ${o.rd}` : " após resistência"})` : ""}
           </div>
         )}
       </div>
@@ -506,6 +522,15 @@ function CombatPage() {
       <div ref={scrollBox} className="scrollbar-thin-dark flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6">
           {inLobby && lobby}
+          {state.status === "ended" && state.summary && (
+            <div className="rounded-2xl border border-primary/30 bg-primary/[0.05] p-4">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/90">Resumo da sessão</div>
+              {state.scene && <p className="mb-2 font-semibold text-foreground">{state.scene}</p>}
+              <div className="prose prose-sm prose-invert max-w-none">
+                <ReactMarkdown>{state.summary}</ReactMarkdown>
+              </div>
+            </div>
+          )}
           {messages.map((m) => {
             if (m.role === "user") {
               const raw = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
@@ -585,7 +610,7 @@ function CombatPage() {
   );
 
   const tracker = <TurnTracker state={state} me={me} canEdit={isOwner} onSave={(n) => void saveState(n)} />;
-  const sheetPanel = <MySheetPanel combatant={myCombatant} sheet={mySheet} sheetId={mySheetRow?.id} onAction={(text) => {
+  const sheetPanel = <MySheetPanel combatant={myCombatant} sheet={mySheet} sheetId={mySheetRow?.id} state={state} onAction={(text) => {
     setPrefill({ text });
     setMobileTab("mesa");
   }} />;

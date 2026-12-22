@@ -6,6 +6,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { kbCatalog, listKbBooks } from "@/lib/kb-catalog.functions";
+import { attackProfile } from "@/lib/ordem/attack-profile";
 import {
   bookShort,
   catalogOrigins,
@@ -1056,105 +1057,44 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     return all.filter((u, i) => all.findIndex((x) => x.name === u.name && x.kind === u.kind) === i);
   };
 
-  /** Margem de ameaça da arma: "19", "19/x3" ou "x3" (20); automação e modificações somam. */
-  function critInfo(a: Attack) {
-    const w = weaponEffect(weaponUps(a));
-    const m = /^\s*(\d+)/.exec(a.critical ?? "");
-    const baseRange = 21 - (m ? Number(m[1]) : 20);
-    const margin = Math.max(
-      2,
-      21 - (w.doubleMargin ? baseRange * 2 : baseRange) - eff.get("critMargin") - w.critMargin,
-    );
-    const mult = Math.max(
-      2,
-      Number(/x\s*(\d+)/i.exec(a.critical ?? "")?.[1] ?? 2) + eff.get("critMult") + w.critMult,
-    );
-    return { w, margin, mult };
-  }
+  /** Perfil do ataque pela ficha (o mesmo cálculo que o servidor usa no combate). */
+  const profileOf = (a: Attack) => attackProfile(s, a, eff);
 
-  /** Expressão de dano da arma e o total (no crítico, os dados são multiplicados: 1d8 x3 → 3d8). */
+  /** Dano da arma (no crítico, os dados são multiplicados: 1d8 x3 → 3d8; o bônus fixo não). */
   function damageOf(a: Attack, crit: boolean) {
-    const { w, mult } = critInfo(a);
-    const base = firstDamage(a.damage);
-    const attrDmg = a.damageAttr ? (eff.attributes[a.damageAttr] ?? 0) : 0;
-    const flat = eff.get("damage") + w.damage + attrDmg + (a.damageBonus ?? 0);
-    const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
-    let expr = dice ? `${Number(dice[1]) + (w.extraDie ? 1 : 0)}d${dice[2]}${dice[3]}` : base;
-    // dados extras de maldições: os que não multiplicam entram depois
-    const fixedExtra: string[] = [];
-    for (const x of w.extra) x.mult ? (expr += `+${x.dice}`) : fixedExtra.push(x.dice);
-    const flatStr = flat ? (flat > 0 ? `+${flat}` : `${flat}`) : "";
-    const main = crit ? rollDamageExpr(expr, mult) : rollDamageExpr(expr, 1);
-    const rest =
-      fixedExtra.length || flat
-        ? rollDamageExpr(`${fixedExtra.join("+") || "0"}${flatStr}`, 1)
-        : null;
+    const p = profileOf(a);
+    const mult = p.critMultiplier;
+    const main = rollDamageExpr(p.dice, crit ? mult : 1);
+    const rest = p.fixed ? rollDamageExpr(p.fixed, 1) : null;
     const total = main.total + (rest?.total ?? 0);
+    const attrDmg = a.damageAttr ? (eff.attributes[a.damageAttr] ?? 0) : 0;
     const attrTxt = [
       attrDmg ? `${a.damageAttr} ${signed(attrDmg)}` : "",
       a.damageBonus ? `bônus ${signed(a.damageBonus)}` : "",
     ]
       .filter(Boolean)
       .join(", ");
-    const detail = `${expr}${crit ? ` ×${mult}` : ""} → [${main.dice.join(", ")}]${rest && rest.total ? ` + ${rest.total}${attrTxt ? ` (${attrTxt})` : ""}` : ""}`;
+    const detail = `${p.dice}${crit ? ` ×${mult}` : ""} → [${main.dice.join(", ")}]${rest && rest.total ? ` + ${rest.total}${attrTxt ? ` (${attrTxt})` : ""}` : ""}`;
     return { total, detail, mult };
-  }
-
-  /**
-   * Teste do ataque: perícia escrita ("Luta", "Pontaria +2"), atributo ("FOR") ou, vazio,
-   * Luta (corpo a corpo) / Pontaria (com alcance). Rola tantos d20 quanto o atributo.
-   */
-  function attackTest(a: Attack): { label: string; attr: number; bonus: number; expr?: string } {
-    const raw = (a.test ?? "").trim();
-    const extra = a.attackBonus ?? 0;
-    if (/\d*d\d+/i.test(raw)) return { label: raw, attr: 0, bonus: 0, expr: raw };
-    let textBonus = 0;
-    const name = raw
-      .replace(/([+-])\s*(\d+)/g, (_, sg: string, n: string) => {
-        textBonus += (sg === "-" ? -1 : 1) * Number(n);
-        return " ";
-      })
-      .trim();
-    const pick = name || (a.range && a.range !== "—" ? "Pontaria" : "Luta");
-    const sk =
-      rows.find((r) => fold(r.name) === fold(pick)) ??
-      rows.find((r) => fold(pick).includes(fold(r.name)));
-    if (sk)
-      return {
-        label: sk.name,
-        attr: eff.attributes[sk.attr] ?? 0,
-        bonus: sk.total + textBonus + extra,
-      };
-    const key = Object.keys(ATTR_NAMES).find(
-      (k) => fold(k) === fold(pick) || fold(ATTR_NAMES[k] ?? "") === fold(pick),
-    );
-    return {
-      label: key ? (ATTR_NAMES[key] ?? key) : pick,
-      attr: key ? (eff.attributes[key] ?? 0) : 1,
-      bonus: textBonus + extra,
-    };
   }
 
   /** Resumo do teste de ataque: "4d20 Luta +7". */
   function attackSummary(a: Attack) {
-    const t = attackTest(a);
-    if (t.expr) return t.expr;
-    const b = t.bonus + eff.get("attack") + weaponEffect(weaponUps(a)).attack;
-    return `${t.attr > 0 ? t.attr : 2}d20 ${t.label}${b ? ` ${signed(b)}` : ""}`;
+    const p = profileOf(a);
+    if (p.testExpression) return p.testExpression;
+    return `${p.attribute > 0 ? p.attribute : 2}d20 ${p.label}${p.bonus ? ` ${signed(p.bonus)}` : ""}`;
   }
 
   /** Ataque completo: rola o teste e o dano juntos; na margem de ameaça o dano já sai crítico. */
   function attack(a: Attack) {
-    const { w, margin } = critInfo(a);
-    const t = attackTest(a);
-    const bonus = t.bonus + eff.get("attack") + w.attack;
-    const res = t.expr
-      ? rollExpression(t.expr, a.name)
-      : rollOrdemTest(`${a.name} (${t.label})`, t.attr, bonus);
+    const p = profileOf(a);
+    const res = p.testExpression
+      ? rollExpression(p.testExpression, a.name)
+      : rollOrdemTest(`${a.name} (${p.label})`, p.attribute, p.bonus);
     const kept = Number(
       /\] → (\d+)/.exec(res.detail)?.[1] ?? /d20\[(\d+)/.exec(res.detail)?.[1] ?? 0,
     );
-    const crit = kept >= margin;
+    const crit = kept >= p.critRange;
     const dmg = a.damage ? damageOf(a, crit) : null;
     show(
       {
