@@ -146,7 +146,7 @@ function ToolPart({ part }: { part: Record<string, unknown> }) {
         )}
         {o.damage && !o.damage.error && (
           <div className="mt-0.5 text-muted-foreground">
-            Dano: [{o.damage.dice.join(", ")}]{o.damage.multiplier > 1 ? ` ×${o.damage.multiplier}` : ""}
+            Dano{o.damage.multiplier > 1 ? ` crítico (dados ×${o.damage.multiplier})` : ""}: [{o.damage.dice.join(", ")}]
             {o.damage.flat ? ` ${o.damage.flat >= 0 ? "+" : "−"} ${Math.abs(o.damage.flat)}` : ""} = <b className="text-sm text-primary">{o.damage.total}</b>
             {o.applied != null && o.applied !== o.damage.total ? ` (aplicado ${o.applied} após resistência)` : ""}
           </div>

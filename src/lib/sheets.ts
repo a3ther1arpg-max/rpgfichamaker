@@ -43,6 +43,10 @@ export type Attack = {
   damage?: string;
   critical?: string;
   range?: string;
+  /** bônus extra no teste de ataque (além da perícia) */
+  attackBonus?: number;
+  /** atributo somado ao dano (ex.: "FOR") */
+  damageAttr?: string;
   /** espaços e categoria da arma (contam no inventário se ela não estiver lá) */
   spaces?: number;
   itemCategory?: number;
@@ -122,6 +126,8 @@ export type Sheet = {
   san?: { current: number; max: number } | undefined; // Ordem
   pm?: { current: number; max: number } | undefined; // T20
   defense: number;
+  /** ajuste manual do Bloqueio (soma à Fortitude) */
+  blockBonus?: number | undefined;
   displacement?: string | undefined;
   skills: Skill[];
   abilities: Named[];
@@ -329,6 +335,8 @@ export function normalizeSheet(raw: unknown): Sheet {
     san: system === "ordem" ? pool(o["san"]) : undefined,
     pm: system !== "ordem" ? pool(o["pm"]) : undefined,
     defense: num(o["defense"], 10),
+    blockBonus:
+      typeof o["blockBonus"] === "number" && o["blockBonus"] !== 0 ? o["blockBonus"] : undefined,
     displacement: o["displacement"] ? String(o["displacement"]) : undefined,
     skills: arr<Skill>(o["skills"]).filter((s) => s && s.name),
     abilities: arr<Named>(o["abilities"]).filter((s) => s && s.name),

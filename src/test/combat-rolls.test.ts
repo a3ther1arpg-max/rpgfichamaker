@@ -15,9 +15,10 @@ describe("combat rolls", () => {
     expect(r.dice).toHaveLength(2);
     expect(r.kept).toBe(Math.min(...r.dice));
   });
-  it("critical multiplies only the damage dice", () => {
+  it("critical rolls the damage dice multiplied (not the flat bonus)", () => {
     const r = rollDamage("2d12+3", 4);
-    expect(r.total).toBe(r.diceTotal * 4 + 3);
+    expect(r.dice).toHaveLength(8);
+    expect(r.total).toBe(r.diceTotal + 3);
     expect(r.total).toBeGreaterThanOrEqual(2 * 4 + 3);
     expect(r.total).toBeLessThanOrEqual(24 * 4 + 3);
   });
@@ -30,7 +31,8 @@ describe("combat rolls", () => {
       if (a.critical) {
         crits++;
         expect(a.damage!.multiplier).toBe(4);
-        expect(a.damage!.total).toBe(a.damage!.diceTotal * 4);
+        expect(a.damage!.dice).toHaveLength(8);
+        expect(a.damage!.total).toBe(a.damage!.diceTotal);
       }
       if (!a.hit) expect(a.damage).toBeNull();
     }

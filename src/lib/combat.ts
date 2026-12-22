@@ -189,7 +189,7 @@ export function rollTest(system: string, attribute: number, bonus: number): Test
 
 export type DamageRoll = { expression: string; dice: number[]; diceTotal: number; flat: number; multiplier: number; total: number; error?: string };
 
-/** Dano: soma dos dados × multiplicador (crítico) + bônus fixos. Ex.: "2d12+3" com ×4 → (2d12)×4 + 3. */
+/** Dano: no crítico os DADOS são multiplicados (rola mais dados), o bônus fixo não. Ex.: "2d12+3" com ×4 → 8d12 + 3. */
 export function rollDamage(expression: string, multiplier = 1): DamageRoll {
   const expr = expression.replace(/\s+/g, "").toLowerCase();
   const terms = expr.match(/[+-]?[^+-]+/g) ?? [];
@@ -201,13 +201,14 @@ export function rollDamage(expression: string, multiplier = 1): DamageRoll {
     const body = t.replace(/^[+-]/, "");
     const m = /^(\d{0,2})d(\d{1,3})$/.exec(body);
     if (m) {
-      const rolls = Array.from({ length: Math.min(40, Number(m[1] || 1)) }, () => d(Number(m[2])));
+      const count = Math.min(80, Number(m[1] || 1) * Math.max(1, multiplier));
+      const rolls = Array.from({ length: count }, () => d(Number(m[2])));
       dice.push(...rolls);
       diceTotal += sign * rolls.reduce((a, b) => a + b, 0);
     } else if (/^\d+$/.test(body)) flat += sign * Number(body);
     else return { expression, dice, diceTotal: 0, flat: 0, multiplier, total: 0, error: `Termo inválido: ${t}` };
   }
-  return { expression, dice, diceTotal, flat, multiplier, total: Math.max(0, diceTotal * multiplier + flat) };
+  return { expression, dice, diceTotal, flat, multiplier, total: Math.max(0, diceTotal + flat) };
 }
 
 export type AttackRoll = {

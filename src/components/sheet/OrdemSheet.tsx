@@ -774,6 +774,11 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const peTurn = (d.peLimit ?? 0) + eff.get("peTurn");
   const ritualDC = 10 + (d.peLimit ?? 0) + PRE + eff.get("dt");
   const defense = s.defense + eff.get("defense");
+  /** PV/PE a mais quando itens/poderes aumentam Vigor ou Presença (automação). */
+  const autoGain = (withMods: number | null, typed: number | null) =>
+    s.kind === "character" && automation && withMods !== null && typed !== null
+      ? withMods - typed
+      : 0;
 
   const pe = s.pe ?? { current: 0, max: 0 };
   const san = s.san ?? { current: 0, max: 0 };
@@ -992,11 +997,12 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     return { w, margin, mult };
   }
 
-  /** Expressão de dano da arma e o total (no crítico, o resultado dos dados é multiplicado). */
+  /** Expressão de dano da arma e o total (no crítico, os dados são multiplicados: 1d8 x3 → 3d8). */
   function damageOf(a: Attack, crit: boolean) {
     const { w, mult } = critInfo(a);
     const base = firstDamage(a.damage);
-    const flat = eff.get("damage") + w.damage;
+    const attrDmg = a.damageAttr ? (eff.attributes[a.damageAttr] ?? 0) : 0;
+    const flat = eff.get("damage") + w.damage + attrDmg;
     const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
     let expr = dice ? `${Number(dice[1]) + (w.extraDie ? 1 : 0)}d${dice[2]}${dice[3]}` : base;
     // dados extras de maldições: os que não multiplicam entram depois
@@ -1009,23 +1015,62 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         ? rollDamageExpr(`${fixedExtra.join("+") || "0"}${flatStr}`, 1)
         : null;
     const total = main.total + (rest?.total ?? 0);
-    const detail = `${expr}${crit ? ` → dados ${main.diceTotal} ×${mult}` : ` → [${main.dice.join(", ")}]`}${rest && rest.total ? ` + ${rest.total}` : ""}`;
+    const attrTxt = attrDmg ? ` (${a.damageAttr} ${signed(attrDmg)})` : "";
+    const detail = `${expr}${crit ? ` ×${mult}` : ""} → [${main.dice.join(", ")}]${rest && rest.total ? ` + ${rest.total}${attrTxt}` : ""}`;
     return { total, detail, mult };
+  }
+
+  /**
+   * Teste do ataque: perícia escrita ("Luta", "Pontaria +2"), atributo ("FOR") ou, vazio,
+   * Luta (corpo a corpo) / Pontaria (com alcance). Rola tantos d20 quanto o atributo.
+   */
+  function attackTest(a: Attack): { label: string; attr: number; bonus: number; expr?: string } {
+    const raw = (a.test ?? "").trim();
+    const extra = a.attackBonus ?? 0;
+    if (/\d*d\d+/i.test(raw)) return { label: raw, attr: 0, bonus: 0, expr: raw };
+    let textBonus = 0;
+    const name = raw
+      .replace(/([+-])\s*(\d+)/g, (_, sg: string, n: string) => {
+        textBonus += (sg === "-" ? -1 : 1) * Number(n);
+        return " ";
+      })
+      .trim();
+    const pick = name || (a.range && a.range !== "—" ? "Pontaria" : "Luta");
+    const sk =
+      rows.find((r) => fold(r.name) === fold(pick)) ??
+      rows.find((r) => fold(pick).includes(fold(r.name)));
+    if (sk)
+      return {
+        label: sk.name,
+        attr: eff.attributes[sk.attr] ?? 0,
+        bonus: sk.total + textBonus + extra,
+      };
+    const key = Object.keys(ATTR_NAMES).find(
+      (k) => fold(k) === fold(pick) || fold(ATTR_NAMES[k] ?? "") === fold(pick),
+    );
+    return {
+      label: key ? (ATTR_NAMES[key] ?? key) : pick,
+      attr: key ? (eff.attributes[key] ?? 0) : 1,
+      bonus: textBonus + extra,
+    };
+  }
+
+  /** Resumo do teste de ataque: "4d20 Luta +7". */
+  function attackSummary(a: Attack) {
+    const t = attackTest(a);
+    if (t.expr) return t.expr;
+    const b = t.bonus + eff.get("attack") + weaponEffect(weaponUps(a)).attack;
+    return `${t.attr > 0 ? t.attr : 2}d20 ${t.label}${b ? ` ${signed(b)}` : ""}`;
   }
 
   /** Ataque completo: rola o teste e o dano juntos; na margem de ameaça o dano já sai crítico. */
   function attack(a: Attack) {
     const { w, margin } = critInfo(a);
-    const sk =
-      rows.find((r) => fold(r.name) === fold(a.test ?? "")) ??
-      rows.find((r) => a.test && fold(a.test).includes(fold(r.name)));
-    const bonus = (sk?.total ?? 0) + eff.get("attack") + w.attack;
-    const res = sk
-      ? rollOrdemTest(`${a.name} (${sk.name})`, eff.attributes[sk.attr] ?? 0, bonus)
-      : rollExpression(
-          a.test && /d\d/.test(a.test) ? a.test : `1d20${bonus ? `+${bonus}` : ""}`,
-          a.name,
-        );
+    const t = attackTest(a);
+    const bonus = t.bonus + eff.get("attack") + w.attack;
+    const res = t.expr
+      ? rollExpression(t.expr, a.name)
+      : rollOrdemTest(`${a.name} (${t.label})`, t.attr, bonus);
     const kept = Number(
       /\] → (\d+)/.exec(res.detail)?.[1] ?? /d20\[(\d+)/.exec(res.detail)?.[1] ?? 0,
     );
@@ -1469,7 +1514,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           <ResourceBar
             title={swaps.pv !== "VIG" ? `Vida (${ATTR_NAMES[swaps.pv] ?? swaps.pv})` : "Vida"}
             pool={s.pv}
-            bonus={eff.get("pvMax")}
+            bonus={eff.get("pvMax") + autoGain(d.pv, dBase.pv)}
             allowTemp
             expected={s.kind === "character" ? dBase.pv : null}
             color="linear-gradient(90deg, oklch(0.42 0.17 22), oklch(0.56 0.2 22))"
@@ -1486,7 +1531,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           <ResourceBar
             title={swaps.pe !== "PRE" ? `Esforço (${ATTR_NAMES[swaps.pe] ?? swaps.pe})` : "Esforço"}
             pool={pe}
-            bonus={eff.get("peMax")}
+            bonus={eff.get("peMax") + autoGain(d.pe, dBase.pe)}
             allowTemp
             expected={s.kind === "character" ? dBase.pe : null}
             color="linear-gradient(90deg, oklch(0.5 0.13 60), oklch(0.66 0.15 65))"
@@ -1531,8 +1576,22 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
               <span>
                 <span className="text-muted-foreground">Bloqueio </span>
                 <b className="text-foreground">
-                  {rows.find((r) => r.name === "Fortitude")?.total ?? 0}
+                  {(rows.find((r) => r.name === "Fortitude")?.total ?? 0) + (s.blockBonus ?? 0)}
                 </b>
+                <label
+                  className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-muted-foreground"
+                  title="Ajuste do Bloqueio (soma à Fortitude)"
+                >
+                  ajuste
+                  <input
+                    type="number"
+                    aria-label="Ajuste do bloqueio"
+                    disabled={!!readOnly}
+                    className="w-10 rounded border border-white/10 bg-black/40 px-1 text-center text-xs text-foreground focus:border-primary focus:outline-none"
+                    value={s.blockBonus ?? 0}
+                    onChange={(e) => set({ blockBonus: Number(e.target.value) || undefined })}
+                  />
+                </label>
               </span>
             </div>
           </div>
@@ -1789,8 +1848,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   title={a.name}
                   icon={<Swords className="size-3.5 shrink-0 text-muted-foreground" />}
                   chips={[
-                    a.test,
-                    a.damage,
+                    attackSummary(a),
+                    a.damage && `${a.damage}${a.damageAttr ? ` + ${a.damageAttr}` : ""}`,
                     a.critical && `Crít. ${a.critical}`,
                     a.range,
                     ...weaponUps(a).map((u) => u.name),
@@ -1850,15 +1909,40 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         />
                       </div>
                       <TextField
-                        l="Teste (perícia)"
+                        l="Teste (ex.: Luta, Pontaria, FOR)"
                         value={a.test}
                         onChange={(v) => patchItem("attacks", i, { test: v })}
                       />
                       <TextField
-                        l="Dano"
+                        l="Bônus no acerto"
+                        type="number"
+                        value={a.attackBonus}
+                        onChange={(v) =>
+                          patchItem("attacks", i, {
+                            attackBonus: v === "" || Number(v) === 0 ? undefined : Number(v),
+                          })
+                        }
+                      />
+                      <TextField
+                        l="Dano (ex.: 1d8+2)"
                         value={a.damage}
                         onChange={(v) => patchItem("attacks", i, { damage: v })}
                       />
+                      <SelectField
+                        l="Atributo no dano"
+                        value={a.damageAttr ?? ""}
+                        options={[
+                          { v: "", l: "Nenhum" },
+                          ...["FOR", "AGI", "VIG", "INT", "PRE"].map((k) => ({
+                            v: k,
+                            l: `${ATTR_NAMES[k] ?? k} (${signed(eff.attributes[k] ?? 0)})`,
+                          })),
+                        ]}
+                        onChange={(v) => patchItem("attacks", i, { damageAttr: v || undefined })}
+                      />
+                      <p className="col-span-2 -mt-1 text-[11px] text-muted-foreground">
+                        Acerto: {attackSummary(a)}
+                      </p>
                       <TextField
                         l="Crítico (ex.: 19/x3)"
                         value={a.critical}
