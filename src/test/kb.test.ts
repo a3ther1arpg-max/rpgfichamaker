@@ -87,3 +87,13 @@ describe("knowledge search terms", () => {
     expect(kbCategoriesFor("o que é NEX")).toEqual([]);
   });
 });
+
+describe("item category in the question", () => {
+  it("reads arabic and roman numerals", async () => {
+    const { itemCategoryIn } = await import("@/lib/kb/search.server");
+    expect(itemCategoryIn("Quais melhores armas categoria 1?")).toBe(1);
+    expect(itemCategoryIn("itens de categoria II")).toBe(2);
+    expect(itemCategoryIn("arma cat. 0")).toBe(0);
+    expect(itemCategoryIn("qual a categoria de um ritual")).toBeNull();
+  });
+});

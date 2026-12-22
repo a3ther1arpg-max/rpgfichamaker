@@ -166,7 +166,8 @@ export const Route = createFileRoute("/api/chat")({
             ...(abortSignal ? { abortSignal } : {}),
             system: SYSTEM_PROMPT + ordemRulesText() + preContext + extraSystem,
             messages: modelMessages,
-            stopWhen: stepCountIs(50),
+            // com os registros e trechos já no prompt, poucas voltas bastam (cada volta custa tempo)
+            stopWhen: stepCountIs(12),
             // menos criatividade: regras precisam sair iguais ao livro
             temperature: 0.2,
             tools: {
@@ -332,9 +333,21 @@ export const Route = createFileRoute("/api/chat")({
                   return;
                 }
                 if (c.toolName && SIDE_EFFECT_TOOLS.test(c.toolName)) sideEffect = true;
+                // ferramentas e etapas passam na hora (o usuário vê o progresso: "Consultando...");
+                // só o texto e o fim esperam a conferência
+                const held = c.type.startsWith("text-") || c.type.startsWith("reasoning") || c.type === "finish" || c.type === "error";
+                if (!held) {
+                  if (c.type === "start") {
+                    if (started) return;
+                    started = true;
+                  }
+                  realWriter.write(chunk as never);
+                  return;
+                }
                 buffer.push(chunk);
               },
             };
+            let started = false;
             const resetAttempt = () => {
               answer = "";
               buffer = [];
@@ -485,17 +498,13 @@ export const Route = createFileRoute("/api/chat")({
             // Ainda citando o que não existe (e sem ter mexido em ficha): a resposta inventada não sai.
             // No lugar, vai só o que a base encontrou, com livro e página.
             if (missing.length && !sideEffect) {
-              const keep = buffer.filter((c) => {
-                const ty = (c as { type: string }).type;
-                return !ty.startsWith("text-") && ty !== "reasoning-delta";
-              });
+              const keep = buffer.filter((c) => (c as { type: string }).type === "finish");
               const id = `grounded-${Date.now()}`;
               const lines = kbFound.length
                 ? `O que os livros têm relacionado à sua pergunta:\n\n${kbFound.map((k) => `- **${k.name}** — ${k.book}${k.page != null ? `, p. ${k.page}` : ""}`).join("\n")}\n\nSe quiser, pergunte sobre um deles que eu explico com o texto do livro.`
                 : "Não achei nada relacionado na base. Tente com outras palavras ou o nome exato do que procura.";
               const text = `Não encontrei isso confirmado nos livros da Biblioteca — a resposta que a IA montou citava coisas que não existem (${missing.map((m) => `*${m}*`).join(", ")}), então ela foi descartada.\n\n${lines}`;
-              const fin = keep.filter((c) => (c as { type: string }).type === "finish");
-              for (const c of keep) if ((c as { type: string }).type !== "finish") realWriter.write(c as never);
+              const fin = keep;
               realWriter.write({ type: "text-start", id } as never);
               realWriter.write({ type: "text-delta", id, delta: text } as never);
               realWriter.write({ type: "text-end", id } as never);

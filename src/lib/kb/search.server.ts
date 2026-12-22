@@ -118,8 +118,12 @@ export async function searchKnowledge(
   question: string,
   opts: { keywords?: string[]; categories?: string[]; books?: string[]; limit?: number } = {},
 ): Promise<KbHit[]> {
+  // "armas categoria 1", "itens de categoria II": lista direta da base, todos os da categoria
+  const catNum = itemCategoryIn(question);
+  const listed =
+    catNum !== null ? await byItemCategory(db, catNum, kbCategoriesFor(question), opts.books) : [];
   const terms = kbTerms(question, opts.keywords);
-  if (terms.length === 0) return [];
+  if (terms.length === 0) return listed;
   const q = terms.map((t) => (t.includes(" ") ? `"${t}"` : t)).join(" or ");
   const cats = opts.categories?.length ? opts.categories : kbCategoriesFor(question);
   const run = async (categories: string[] | null) => {
@@ -141,7 +145,66 @@ export async function searchKnowledge(
   const byId = new Map<string, KbHit>();
   for (const h of [...inCat.map((h) => ({ ...h, score: h.score * 1.15 })), ...all])
     if (!byId.has(h.id) || byId.get(h.id)!.score < h.score) byId.set(h.id, h);
-  return [...byId.values()].sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 30);
+  for (const h of listed) byId.set(h.id, h);
+  const ranked = [...byId.values()].sort((a, b) => b.score - a.score);
+  // com lista por categoria, ela vem inteira (a pergunta pede "todas"/"as melhores")
+  return ranked.slice(0, Math.max(opts.limit ?? 30, listed.length));
+}
+
+const ROMAN: Record<string, number> = {
+  "0": 0,
+  i: 1,
+  ii: 2,
+  iii: 3,
+  iv: 4,
+  "1": 1,
+  "2": 2,
+  "3": 3,
+  "4": 4,
+};
+
+/** Categoria de item pedida na pergunta ("categoria 1", "categoria II", "cat. 0"), ou null. */
+export function itemCategoryIn(question: string): number | null {
+  const m = /\bcat(?:egoria)?\.?\s*(iv|i{1,3}|[0-4])\b/i.exec(question);
+  return m ? (ROMAN[m[1]!.toLowerCase()] ?? null) : null;
+}
+
+const ITEM_CATS = [
+  "arma",
+  "protecao",
+  "item",
+  "acessorio",
+  "municao",
+  "item_paranormal",
+  "maldicao",
+  "modificacao",
+];
+
+/** Todos os registros de uma categoria de item (0 a 4), filtrando o tipo quando a pergunta diz. */
+async function byItemCategory(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: SupabaseClient<any>,
+  n: number,
+  hinted: string[],
+  books?: string[],
+): Promise<KbHit[]> {
+  const cats = hinted.filter((c) => ITEM_CATS.includes(c));
+  let q = db
+    .from("kb_entries")
+    .select(
+      "id, category, subcategory, name, page, section, summary, cost, requirements, effect, duration, execution, range, target, resistance, element, circle, damage, critical, item_category, spaces, kb_books!inner(slug, title)",
+    )
+    .eq("item_category", n)
+    .in("category", cats.length ? cats : ITEM_CATS)
+    .order("name")
+    .limit(80);
+  if (books?.length) q = q.in("kb_books.slug", books);
+  const { data, error } = await q;
+  if (error) return [];
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => {
+    const b = r["kb_books"] as { slug: string; title: string };
+    return { ...(r as unknown as KbHit), book_slug: b.slug, book_title: b.title, score: 10 };
+  });
 }
 
 /** Registro em uma linha para o prompt da IA (com livro e página, para citar). */
