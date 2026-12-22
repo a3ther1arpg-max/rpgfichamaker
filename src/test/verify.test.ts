@@ -33,3 +33,12 @@ describe("answer verification ignores descriptive headings", () => {
     expect(names).not.toContain("Regras de combate");
   });
 });
+
+describe("emphasis is not a name", () => {
+  it("ignores bold emphasis phrases", () => {
+    const names = claimedNames(
+      "**Sem Transcender, sem rituais**. Use **Arma Atroz** e **Golpe de Sorte**. **Não pode** fazer isso.",
+    );
+    expect(names).toEqual(["Arma Atroz", "Golpe de Sorte"]);
+  });
+});

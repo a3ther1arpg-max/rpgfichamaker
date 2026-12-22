@@ -562,16 +562,17 @@ export function ExpandCard({
             className={`size-4 shrink-0 text-primary transition-transform duration-200 ${open ? "" : "-rotate-90"}`}
           />
           {icon}
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+          <span className="min-w-[35%] flex-1 truncate text-sm font-semibold text-foreground">
             {title || "Sem nome"}
           </span>
-          <span className="hidden shrink-0 gap-1.5 sm:flex">
+          <span className="hidden min-w-0 max-w-[60%] gap-1.5 overflow-hidden sm:flex">
             {chips
               ?.filter((c): c is string => !!c)
               .map((c) => (
                 <span
                   key={c}
-                  className="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                  title={c}
+                  className="min-w-0 max-w-[11rem] truncate rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
                 >
                   {c}
                 </span>

@@ -321,7 +321,17 @@ export const Route = createFileRoute("/api/chat")({
                 skills: z.array(z.object({ name: z.string(), attribute: z.string().optional(), grade: z.string().optional(), bonus: z.number().optional() })),
                 abilities: z.array(z.object({ name: z.string(), description: z.string().optional() })),
                 rituals: z.array(z.object({ name: z.string(), circle: z.number().optional(), cost: z.string().optional(), element: z.string().optional(), description: z.string().optional() })).describe("Rituais (Ordem) ou magias (T20)"),
-                attacks: z.array(z.object({ name: z.string(), test: z.string().optional(), damage: z.string().optional(), critical: z.string().optional(), range: z.string().optional() })),
+                attacks: z
+                  .array(
+                    z.object({
+                      name: z.string(),
+                      test: z.string().optional().describe("SÓ o nome da perícia: Luta ou Pontaria (a ficha calcula os dados e o bônus)"),
+                      damage: z.string().optional().describe("SÓ a fórmula do dano BASE da arma, ex.: 1d10 ou 3d4 (bônus de poderes como Ataque Especial ficam no poder, não aqui)"),
+                      critical: z.string().optional().describe("SÓ a fórmula: 19, x3 ou 19/x3"),
+                      range: z.string().optional().describe("corpo a corpo, curto, médio, longo"),
+                    }),
+                  )
+                  .describe("Ataques em fórmula; nada de frases"),
                 inventory: z.array(z.object({ name: z.string(), quantity: z.number().optional(), category: z.string().optional(), notes: z.string().optional() })),
                 appearance: z.string().optional(),
                 personality: z.string().optional(),
@@ -331,6 +341,15 @@ export const Route = createFileRoute("/api/chat")({
               execute: async ({ save, ...input }) => {
                 const { sheet, issues } = validateSheet(normalizeSheet(input));
                 const summary = { name: sheet.name, system: sheet.system, kind: sheet.kind, level: sheet.level, issues };
+                // Ficha com erro de regra não sai: a IA precisa corrigir e chamar de novo
+                const errors = issues.filter((i) => i.level === "erro");
+                if (errors.length)
+                  return {
+                    ...summary,
+                    saved: false,
+                    must_fix: true,
+                    note: `A ficha quebra regras e NÃO foi criada: ${errors.map((e) => e.message).join(" | ")}. Corrija (troque ou remova o que não pode, ou inclua o que falta, como Transcender / Aprender Ritual) e chame create_character_sheet de novo.`,
+                  };
                 if (!save) return { ...summary, saved: false, draft: sheet };
                 const { data: row, error } = await supabaseAdmin
                   .from("characters")

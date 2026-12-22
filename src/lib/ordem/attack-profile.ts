@@ -49,7 +49,12 @@ export type AttackProfile = {
   testExpression?: string;
 };
 
-const firstDamage = (d?: string) => (d ?? "").split("/")[0]!.trim();
+/** Primeira fórmula de dano ("1d6/1d8" → "1d6"; "3d4+8 corte (...)" → "3d4+8"). */
+const firstDamage = (d?: string) => {
+  const first = (d ?? "").split("/")[0]!.trim();
+  if (/^\d+d\d+(\s*[+-]\s*\d+(d\d+)?)*$/i.test(first)) return first;
+  return /\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i.exec(d ?? "")?.[0]?.replace(/\s+/g, "") ?? first;
+};
 
 /** Acha um ataque da ficha pelo nome (exato, depois parcial). */
 export function findAttack(s: Sheet, name: string): Attack | undefined {

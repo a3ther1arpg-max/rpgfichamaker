@@ -6,7 +6,7 @@ export type SheetKind = "character" | "npc" | "creature";
 
 import type { AbilityTag, Element, Modifier } from "./ordem/types";
 import type { AppliedUpgrade } from "./ordem/item-mods";
-import { ORIGINS, TRAILS, isNex0Class, isSurvivor } from "./ordem/compendium";
+import { ORIGINS, PARANORMAL_POWERS, TRAILS, isNex0Class, isSurvivor } from "./ordem/compendium";
 import { OP_CLASS_SKILLS } from "./ordem/rules-text";
 
 export type Named = {
@@ -493,6 +493,52 @@ export function derivedStats(s: Sheet) {
   return { pv: null, pe: null, san: null, pm: null, defense: null, peLimit: null };
 }
 
+const SKILL_WORDS =
+  /(luta|pontaria|ataque|acrobacia|atletismo|furtividade|ocultismo|vontade|reflexos|fortitude|intimida[cç][aã]o)/i;
+const DICE_EXPR = /\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i;
+
+/** Teste, dano e crítico de um ataque em fórmula (aceita o que a IA escreve como frase). */
+type AttackFormula = {
+  test?: string | undefined;
+  damage?: string | undefined;
+  critical?: string | undefined;
+};
+export function cleanAttack(a: Attack): AttackFormula {
+  const out: AttackFormula = { test: a.test, damage: a.damage, critical: a.critical };
+  // dano: "3d4+8 corte (...)" → "3d4+8"; "1d6/1d8" (duas mãos) fica como está
+  if (
+    a.damage &&
+    !/^\s*\d+d\d+(\s*[+-]\s*\d+(d\d+)?)*(\s*\/\s*\d+d\d+(\s*[+-]\s*\d+)?)?\s*$/i.test(a.damage)
+  ) {
+    const m = DICE_EXPR.exec(a.damage);
+    out.damage = m ? m[0].replace(/\s+/g, "") : undefined;
+  }
+  // crítico: "Margem 19-20, multiplicador x5" → "19/x5"; "19", "x3", "19/x3" ficam
+  if (a.critical && !/^\s*(\d{2}(\s*\/\s*x\d)?|x\d)\s*$/i.test(a.critical)) {
+    const margin =
+      /(\d{2})\s*(?:-|–|a|ou mais|\+)/.exec(a.critical)?.[1] ?? /\b(1\d)\b/.exec(a.critical)?.[1];
+    const mult = /x\s*(\d)/i.exec(a.critical)?.[1];
+    out.critical =
+      margin && margin !== "20"
+        ? `${margin}${mult ? `/x${mult}` : ""}`
+        : mult
+          ? `x${mult}`
+          : undefined;
+  }
+  // teste: "2d20+10 (Luta Veterano) +2 (Arma Atroz)" → "Luta" (a ficha soma a perícia sozinha)
+  if (
+    a.test &&
+    !/^\s*[A-Za-zÀ-ú]+(\s*[+-]\s*\d+)?\s*$/.test(a.test) &&
+    !/^\s*\d*d\d+(\s*[+-]\s*\d+)?\s*$/i.test(a.test)
+  ) {
+    const sk = SKILL_WORDS.exec(a.test)?.[1];
+    out.test = sk
+      ? sk.charAt(0).toUpperCase() + sk.slice(1).toLowerCase()
+      : DICE_EXPR.exec(a.test)?.[0]?.replace(/\s+/g, "");
+  }
+  return out;
+}
+
 /**
  * Valida a ficha e corrige automaticamente o que for derivado das regras.
  * Fichas de criatura/NPC não recebem correção de recursos (podem seguir estatísticas livres).
@@ -708,6 +754,79 @@ export function validateSheet(
           });
       }
     }
+  }
+
+  // Ataques escritos como frase ("3d4+8 corte (base +5 Ataque Especial)", "Margem 19-20, x5"):
+  // a ficha só calcula fórmulas, então fica só a fórmula (o resto vira observação de quem leu).
+  for (const a of s.attacks) {
+    const clean = cleanAttack(a);
+    const changed = (["test", "damage", "critical"] as const).filter((k) => clean[k] !== a[k]);
+    if (!changed.length) continue;
+    if (autoFix) {
+      for (const k of changed) {
+        const v = clean[k];
+        if (v === undefined) delete a[k];
+        else a[k] = v;
+      }
+      issues.push({
+        level: "correção",
+        message: `${a.name}: ${changed.map((k) => ({ test: "teste", damage: "dano", critical: "crítico" })[k]).join(", ")} reescrito como fórmula (${[a.test, a.damage, a.critical].filter(Boolean).join(" · ")}). Bônus que dependem de poder (ex.: Ataque Especial) ficam no poder, não no dano da arma.`,
+      });
+    } else
+      issues.push({
+        level: "aviso",
+        message: `${a.name}: dano/crítico/teste escrito como texto; use fórmulas (ex.: 1d8+2, 19/x3, Luta).`,
+      });
+  }
+
+  // Ordem: poderes paranormais e rituais só pelos caminhos das regras
+  if (s.system === "ordem" && isPc) {
+    const n = (x: string) =>
+      norm(x)
+        .replace(/\s*\(.*\)\s*/g, " ")
+        .trim();
+    const paranormalNames = new Set(PARANORMAL_POWERS.map((p) => n(p.name)));
+    const isParanormal = (a: Named) => a.tag === "Paranormal" || paranormalNames.has(n(a.name));
+    const paranormal = s.abilities.filter(isParanormal);
+    const transcend = s.abilities.filter((a) => /^transcender\b/.test(n(a.name))).length;
+    if (paranormal.length > transcend)
+      issues.push({
+        level: "erro",
+        message: `${paranormal.length} poder(es) paranormal(is) (${paranormal.map((a) => a.name).join(", ")}) e ${transcend} Transcender: cada poder paranormal precisa de um Transcender (poder de classe).`,
+      });
+    const learn = s.abilities.filter((a) => /^aprender ritual\b/.test(n(a.name))).length;
+    const occultist = /ocultista/.test(norm(s.className));
+    const lvl = nexLevel(s.level);
+    // Ocultista (Escolhido pelo Outro Lado): 3 rituais no NEX 5% e +1 a cada NEX; os outros, só por Aprender Ritual
+    const allowed =
+      (occultist ? 3 + (lvl - 1) : 0) + learn + (s.inventory.some((it) => it.grimoire) ? 99 : 0);
+    if (s.rituals.length > allowed)
+      issues.push({
+        level: "erro",
+        message: occultist
+          ? `${s.rituals.length} rituais; um Ocultista de NEX ${s.level}% conhece até ${3 + (lvl - 1)}${learn ? ` (+${learn} por Aprender Ritual)` : ""}.`
+          : `${s.className ?? "Esta classe"} não conjura rituais por conta própria: cada ritual precisa de um Aprender Ritual (poder paranormal, que por sua vez precisa de Transcender). Tem ${s.rituals.length} ritual(is) e ${learn} Aprender Ritual.`,
+      });
+    // círculo máximo: Ocultista 2º em NEX 25%, 3º em 55%, 4º em 85%; Aprender Ritual 1º, 2º em 45%, 3º em 75%
+    const maxCircle = occultist
+      ? s.level >= 85
+        ? 4
+        : s.level >= 55
+          ? 3
+          : s.level >= 25
+            ? 2
+            : 1
+      : s.level >= 75
+        ? 3
+        : s.level >= 45
+          ? 2
+          : 1;
+    for (const r of s.rituals)
+      if ((r.circle ?? 1) > maxCircle)
+        issues.push({
+          level: "erro",
+          message: `${r.name} é de ${r.circle}º círculo; no NEX ${s.level}% ${occultist ? "o Ocultista" : "Aprender Ritual"} vai até o ${maxCircle}º.`,
+        });
   }
 
   const d = derivedStats(s);

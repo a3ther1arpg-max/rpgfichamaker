@@ -27,7 +27,12 @@ export function claimedNames(text: string): string[] {
       )
     )
       return;
-    if (GENERIC.test(n) || /\d/.test(n) || /[:=]/.test(n)) return;
+    if (GENERIC.test(n) || /\d/.test(n) || /[:=,;]/.test(n)) return;
+    // tem cara de nome de coisa: as palavras principais começam com maiúscula
+    // ("Arma Atroz", "Golpe de Sorte"); ênfase como "Sem Transcender, sem rituais" não é nome
+    const SMALL = /^(de|do|da|dos|das|e|o|a|os|as|em|no|na|com|por|para|ao|à)$/i;
+    if (n.split(/\s+/).some((w) => !SMALL.test(w) && !/^[A-ZÀ-Ú0-9(]/.test(w))) return;
+    if (/^(sem|não|nao|com|só|so|apenas|nunca|sempre|também|tambem)\b/i.test(n)) return;
     out.add(n);
   };
   for (const m of text.matchAll(/\*\*([^*\n]{3,70})\*\*/g)) add(m[1]!);

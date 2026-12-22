@@ -121,3 +121,40 @@ describe("Ordem attribute budget", () => {
     expect(issues.some((i) => /Atributos somam/.test(i.message))).toBe(false);
   });
 });
+
+describe("attack formulas and paranormal rules", () => {
+  it("rewrites prose attacks as formulas", async () => {
+    const { cleanAttack } = await import("@/lib/sheets");
+    expect(
+      cleanAttack({
+        name: "Gadanho",
+        test: "2d20+10 (Luta Veterano) +2 (Arma Atroz) = 2d20+12",
+        damage: "3d4+8 corte (3d4+3 base +5 Ataque Especial), crítico x5 com Destruidor",
+        critical: "Margem 19-20, multiplicador x5",
+      }),
+    ).toEqual({ test: "Luta", damage: "3d4+8", critical: "19/x5" });
+    expect(cleanAttack({ name: "Faca", test: "Luta", damage: "1d4", critical: "19" })).toEqual({
+      test: "Luta",
+      damage: "1d4",
+      critical: "19",
+    });
+  });
+  it("paranormal powers need Transcender; a fighter's rituals need Aprender Ritual", async () => {
+    const { normalizeSheet, validateSheet } = await import("@/lib/sheets");
+    const s = normalizeSheet({
+      system: "ordem",
+      kind: "character",
+      name: "x",
+      className: "Combatente",
+      level: 35,
+      attributes: { AGI: 1, FOR: 3, INT: 1, PRE: 2, VIG: 3 },
+      abilities: [{ name: "Sangue de Ferro" }],
+      rituals: [{ name: "Arma Atroz", circle: 1 }],
+    });
+    const msgs = validateSheet(s)
+      .issues.filter((i) => i.level === "erro")
+      .map((i) => i.message);
+    expect(msgs.some((m) => /Transcender/.test(m))).toBe(true);
+    expect(msgs.some((m) => /Aprender Ritual/.test(m))).toBe(true);
+  });
+});
