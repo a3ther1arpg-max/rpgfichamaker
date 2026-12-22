@@ -128,6 +128,8 @@ export type Sheet = {
   defense: number;
   /** ajuste manual do Bloqueio (soma à Fortitude) */
   blockBonus?: number | undefined;
+  /** resistências a dano (RD) com o tipo escrito: { value: 5, type: "Balístico" } */
+  damageResist?: { value: number; type: string }[] | undefined;
   displacement?: string | undefined;
   skills: Skill[];
   abilities: Named[];
@@ -335,6 +337,11 @@ export function normalizeSheet(raw: unknown): Sheet {
     san: system === "ordem" ? pool(o["san"]) : undefined,
     pm: system !== "ordem" ? pool(o["pm"]) : undefined,
     defense: num(o["defense"], 10),
+    damageResist: Array.isArray(o["damageResist"])
+      ? (o["damageResist"] as unknown[])
+          .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+          .map((x) => ({ value: num(x["value"], 0), type: String(x["type"] ?? "") }))
+      : undefined,
     blockBonus:
       typeof o["blockBonus"] === "number" && o["blockBonus"] !== 0 ? o["blockBonus"] : undefined,
     displacement: o["displacement"] ? String(o["displacement"]) : undefined,

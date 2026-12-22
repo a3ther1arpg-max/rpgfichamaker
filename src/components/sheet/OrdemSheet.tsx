@@ -823,6 +823,27 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       follow("pe", before.pe, after.pe);
       follow("san", before.san, after.san);
     }
+    // Sem classe reconhecida (ou NPC): cada ponto de Vigor/Presença vale 1 PV/PE por nível de NEX
+    if (automation && s.kind !== "creature" && patch.attributes) {
+      const lvl = nexLevel(merged.level);
+      const swBefore = attrSwaps(s);
+      const swAfter = attrSwaps({ ...merged, ...out });
+      const shift = (key: "pv" | "pe", oldAttr: string, newAttr: string) => {
+        if (s.kind === "character" && derivedStats(s)[key] !== null) return;
+        const pool = (out[key] as Sheet["pv"] | undefined) ?? s[key];
+        const diff = ((patch.attributes?.[newAttr] ?? 0) - (s.attributes[oldAttr] ?? 0)) * lvl;
+        if (!pool || !diff) return;
+        const full = pool.current >= pool.max;
+        const max = Math.max(0, pool.max + diff);
+        out[key] = {
+          ...pool,
+          max,
+          current: full ? max : Math.max(0, Math.min(max, pool.current + Math.max(0, diff))),
+        };
+      };
+      shift("pv", swBefore.pv, swAfter.pv);
+      shift("pe", swBefore.pe, swAfter.pe);
+    }
     set(out);
   }
 
@@ -1594,6 +1615,11 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                 </label>
               </span>
             </div>
+            <DamageResist
+              list={s.damageResist ?? []}
+              readOnly={!!readOnly}
+              onChange={(list) => set({ damageResist: list.length ? list : undefined })}
+            />
           </div>
         </div>
 
@@ -3042,6 +3068,82 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           onPick={pickItem}
           onClose={() => setPicker(null)}
         />
+      )}
+    </div>
+  );
+}
+
+/** Resistências a dano (RD): valor e tipo escritos à mão ("5 Balístico", "10 Sangue"). */
+function DamageResist({
+  list,
+  readOnly,
+  onChange,
+}: {
+  list: { value: number; type: string }[];
+  readOnly: boolean;
+  onChange: (list: { value: number; type: string }[]) => void;
+}) {
+  const put = (i: number, patch: Partial<{ value: number; type: string }>) =>
+    onChange(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  if (readOnly && list.length === 0) return null;
+  return (
+    <div className="mt-3 border-t border-white/10 pt-2">
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          Resistência a dano (RD)
+        </span>
+        {!readOnly && (
+          <button
+            type="button"
+            className="text-[11px] font-semibold text-primary hover:underline"
+            onClick={() => onChange([...list, { value: 5, type: "" }])}
+          >
+            + RD
+          </button>
+        )}
+      </div>
+      {list.length === 0 ? (
+        <p className="text-[11px] text-muted-foreground">Nenhuma.</p>
+      ) : readOnly ? (
+        <div className="flex flex-wrap gap-1.5">
+          {list.map((r, i) => (
+            <span
+              key={i}
+              className="rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-xs text-foreground"
+            >
+              <b className="text-primary">{r.value}</b> {r.type || "geral"}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {list.map((r, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <input
+                type="number"
+                aria-label="Valor da RD"
+                className="w-12 rounded border border-white/10 bg-black/40 px-1 py-0.5 text-center text-xs text-foreground focus:border-primary focus:outline-none"
+                value={r.value}
+                onChange={(e) => put(i, { value: Number(e.target.value) })}
+              />
+              <input
+                aria-label="Tipo da RD"
+                placeholder="Tipo (ex.: Balístico, Corte, Sangue, todos)"
+                className="min-w-0 flex-1 rounded border border-white/10 bg-black/40 px-2 py-0.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none"
+                value={r.type}
+                onChange={(e) => put(i, { type: e.target.value })}
+              />
+              <button
+                type="button"
+                aria-label="Remover RD"
+                className="px-1 text-muted-foreground hover:text-destructive"
+                onClick={() => onChange(list.filter((_, j) => j !== i))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
