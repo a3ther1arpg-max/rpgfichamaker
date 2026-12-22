@@ -51,6 +51,9 @@ Citações: sempre indique a origem das informações:
 - Deixe claro quando algo é criação sua (homebrew).
 
 PRECISÃO (obrigatório):
+- SÓ EXISTE O QUE ESTÁ NOS LIVROS. Itens, poderes, rituais, modificações, maldições, origens, trilhas, criaturas e regras só podem ser citados se aparecerem nos REGISTROS DA BASE, nos TRECHOS DOS LIVROS ou no resultado de search_knowledge/search_documents/read_pages, com o nome exato e a página. Nunca crie nomes, nunca "complete" uma lista com coisas plausíveis e nunca use seu conhecimento geral para inventar conteúdo de Ordem Paranormal. A resposta é conferida automaticamente contra os livros.
+- Se não encontrar nada que responda, diga claramente: "Não encontrei isso nos livros da Biblioteca" (e, se houver, cite o que existe de mais próximo, deixando claro que é outra coisa). Uma resposta curta e verdadeira é melhor que uma lista inventada.
+- Pergunte se o usuário quer conteúdo homebrew (criado por você) antes de criar qualquer coisa; quando criar, marque como [homebrew].
 - Números, custos, dados de dano, pré-requisitos, NEX/nível mínimo e textos de habilidades/rituais/magias devem vir dos livros encontrados. Copie os valores exatamente; não arredonde nem "lembre de cabeça".
 - Se os trechos não trouxerem a informação, diga claramente que não encontrou nos livros e só então use a internet ou seu conhecimento, avisando a fonte.
 - Ao criar fichas: confira no livro cada poder, ritual, magia e item escolhido (nome exato, custo, pré-requisito) antes de colocar na ficha, e respeite os limites do NEX/nível. Use os erros e avisos de create_character_sheet para corrigir antes de apresentar.
@@ -162,11 +165,13 @@ export const Route = createFileRoute("/api/chat")({
         }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        /** correção pedida quando a 1ª versão citou coisas que não existem nos livros */
+        let extraSystem = "";
         const makeStream = (model: any, abortSignal?: AbortSignal) =>
           streamText({
             model,
             ...(abortSignal ? { abortSignal } : {}),
-            system: SYSTEM_PROMPT + ordemRulesText() + preContext,
+            system: SYSTEM_PROMPT + ordemRulesText() + preContext + extraSystem,
             messages: modelMessages,
             stopWhen: stepCountIs(50),
             tools: {
@@ -314,7 +319,25 @@ export const Route = createFileRoute("/api/chat")({
 
         const stream = createUIMessageStream({
           originalMessages: messages,
-          execute: async ({ writer }) => {
+          execute: async ({ writer: realWriter }) => {
+            // A resposta fica guardada até ser conferida: os nomes citados precisam existir nos livros.
+            // Se não existirem, a IA refaz a resposta (uma vez) antes de o usuário ver.
+            let answer = "";
+            let buffer: unknown[] = [];
+            let sideEffect = false;
+            const SIDE_EFFECT_TOOLS = /create_character_sheet|update_sheet|delete_sheet/;
+            const writer = {
+              write: (chunk: unknown) => {
+                const c = chunk as { type: string; delta?: string; toolName?: string };
+                if (c.type === "text-delta" && c.delta) answer += c.delta;
+                if (c.toolName && SIDE_EFFECT_TOOLS.test(c.toolName)) sideEffect = true;
+                buffer.push(chunk);
+              },
+            };
+            const resetAttempt = () => {
+              answer = "";
+              buffer = [];
+            };
             // Erros do modelo chegam como chunk "error". Se o Gemini falhar antes de qualquer
             // conteúdo, troca para o gateway sem o usuário perceber.
             const failures: string[] = [];
@@ -417,6 +440,7 @@ export const Route = createFileRoute("/api/chat")({
             ];
             if (geminiModel && (process.env["LOVABLE_API_KEY"] || nvidia.length > 0)) candidates.push({ label: "Gemini", model: geminiModel });
             for (const m of process.env["LOVABLE_API_KEY"] ? nvidia : nvidia.slice(1)) candidates.push({ label: m.id, model: m.model });
+            const attempt = async (): Promise<boolean> => {
             // Corrida: as duas primeiras IAs começam juntas; a que mandar conteúdo primeiro responde
             // e a outra é cancelada. Desligue com AI_RACE=off (gasta o dobro de chamadas).
             let rest = candidates;
@@ -424,7 +448,7 @@ export const Route = createFileRoute("/api/chat")({
               const [a, b] = candidates as [(typeof candidates)[number], (typeof candidates)[number]];
               rest = candidates.slice(2);
               try {
-                if (await race(a, b)) return;
+                if (await race(a, b)) return true;
               } catch (error) {
                 failures.push(`corrida: ${describeAiError(error)}`);
               }
@@ -432,13 +456,46 @@ export const Route = createFileRoute("/api/chat")({
             for (const c of rest) {
               currentLabel = c.label;
               try {
-                if (await run(c.model, true)) return;
+                if (await run(c.model, true)) return true;
               } catch (error) {
                 failures.push(`${c.label}: ${describeAiError(error)}`);
                 console.error(`${c.label} falhou (chat):`, error);
               }
             }
-            writer.write({ type: "error", errorText: `Nenhuma IA respondeu. ${failures.join(" | ")}`.slice(0, 600) } as never);
+              return false;
+            };
+            const V = await import("@/lib/kb/verify.server");
+            const check = async () => {
+              const names = V.claimedNames(answer);
+              return names.length ? await V.unverifiedNames(supabaseAdmin, userId, names) : [];
+            };
+            if (!(await attempt())) {
+              realWriter.write({ type: "error", errorText: `Nenhuma IA respondeu. ${failures.join(" | ")}`.slice(0, 600) } as never);
+              return;
+            }
+            let missing = await check().catch(() => [] as string[]);
+            if (missing.length && !sideEffect) {
+              const first = { buffer, answer, missing };
+              extraSystem = `\n\nCORREÇÃO OBRIGATÓRIA: numa versão anterior desta resposta você citou ${missing.map((m) => `"${m}"`).join(", ")}, que NÃO existem nos livros da Biblioteca. Refaça a resposta usando SOMENTE itens, poderes, rituais, modificações e regras que aparecem nos REGISTROS DA BASE, nos TRECHOS DOS LIVROS ou no resultado das ferramentas, com os nomes exatos. Não complete a lista com nada plausível: se só existir um item, cite só ele; se não existir nada, diga claramente que os livros não têm isso.`;
+              resetAttempt();
+              const ok = await attempt().catch(() => false);
+              const again = ok ? await check().catch(() => [] as string[]) : first.missing;
+              if (!ok || again.length > first.missing.length) {
+                buffer = first.buffer;
+                answer = first.answer;
+              } else missing = again;
+            }
+            // entrega a resposta conferida; o que ainda não tiver confirmação vai marcado no fim
+            const finish = buffer.filter((c) => (c as { type: string }).type === "finish");
+            for (const c of buffer) if ((c as { type: string }).type !== "finish") realWriter.write(c as never);
+            if (missing.length) {
+              const id = `verify-${Date.now()}`;
+              realWriter.write({ type: "text-start", id } as never);
+              realWriter.write({ type: "text-delta", id, delta: V.verificationNote(missing) } as never);
+              realWriter.write({ type: "text-end", id } as never);
+            }
+            for (const c of finish) realWriter.write(c as never);
+
           },
           onError: (error) => {
             const msg = error instanceof Error ? error.message : String(error);
