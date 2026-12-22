@@ -7,7 +7,7 @@ const sample = {
   className: "Ocultista",
   backgroundName: "Acadêmico",
   nex: "60%",
-  attributes: { dex: 0, str: 1, int: 5, pre: 5, con: 1 },
+  attributes: { dex: 0, str: 1, int: 4, pre: 5, con: 1 },
   currentPv: 40,
   maxPv: 96,
   currentPe: 72,
@@ -46,7 +46,7 @@ describe("crisToSheet", () => {
     });
     expect(sheet.system).toBe("ordem");
     expect(sheet.level).toBe(60);
-    expect(sheet.attributes).toEqual({ AGI: 0, FOR: 1, INT: 5, PRE: 5, VIG: 1 });
+    expect(sheet.attributes).toEqual({ AGI: 0, FOR: 1, INT: 4, PRE: 5, VIG: 1 });
     expect(sheet.pv).toEqual({ current: 40, max: 96 });
     expect(sheet.defense).toBe(13);
     expect(sheet.skills).toEqual([

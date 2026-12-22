@@ -509,7 +509,8 @@ export function validateSheet(
       if (zeros > 1)
         issues.push({ level: "erro", message: "Apenas um atributo pode ser reduzido a 0." });
       const total = vals.reduce((a, b) => a + b, 0);
-      const budget = opAttrBudget(s.level) + (zeros === 1 ? 1 : 0);
+      // reduzir um atributo a 0 dá +1 ponto, mas ele perdeu 1: o total máximo não muda
+      const budget = opAttrBudget(s.level);
       if (total > budget)
         issues.push({
           level: "erro",

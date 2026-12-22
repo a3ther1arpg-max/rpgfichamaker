@@ -105,3 +105,19 @@ describe("gear", () => {
     expect(attackForWeapon("Pistola")).toMatchObject({ test: "Pontaria", damage: "1d12" });
   });
 });
+
+describe("Ordem attribute budget", () => {
+  it("one attribute at 0 still totals 9 at NEX 5%", async () => {
+    const { validateSheet, normalizeSheet } = await import("@/lib/sheets");
+    const s = normalizeSheet({
+      system: "ordem",
+      kind: "character",
+      name: "x",
+      className: "Combatente",
+      level: 5,
+      attributes: { AGI: 0, FOR: 3, INT: 1, PRE: 2, VIG: 3 },
+    });
+    const { issues } = validateSheet(s, { autoFix: false });
+    expect(issues.some((i) => /Atributos somam/.test(i.message))).toBe(false);
+  });
+});
