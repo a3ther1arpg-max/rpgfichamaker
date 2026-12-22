@@ -443,6 +443,11 @@ export function attrSwaps(s: Sheet): { pv: string; pe: string; dt: string } {
   return out;
 }
 
+/** Quantos Transcender a ficha tem (cada um é um aumento de NEX que não dá Sanidade). */
+export function transcenders(s: Sheet) {
+  return s.abilities.filter((a) => /^transcender\b/.test(norm(a.name))).length;
+}
+
 /** Valores derivados esperados pelas regras do sistema (null quando não aplicável). */
 export function derivedStats(s: Sheet) {
   if (s.system === "ordem") {
@@ -471,7 +476,8 @@ export function derivedStats(s: Sheet) {
     return {
       pv: c ? c.pv0 + VIG + (lvl - 1) * (c.pvN + VIG) : null,
       pe: c ? c.pe0 + PRE + (lvl - 1) * (c.peN + PRE) : null,
-      san: c ? c.san0 + (lvl - 1) * c.sanN : null,
+      // cada Transcender ocupa um aumento de NEX sem ganho de Sanidade (OPRPG, p. 26)
+      san: c ? c.san0 + Math.max(0, lvl - 1 - transcenders(s)) * c.sanN : null,
       pm: null,
       defense: 10 + (s.attributes["AGI"] ?? 0),
       peLimit: lvl,

@@ -47,3 +47,21 @@ describe("NEX 0% classes", () => {
     expect(names).not.toContain("Aumento de Atributo");
   });
 });
+
+describe("Transcender and Sanity", () => {
+  it("each Transcender takes away that NEX's Sanity gain", () => {
+    const base = { className: "Combatente", level: 35 };
+    expect(derivedStats(sheet(base)).san).toBe(12 + 6 * 3);
+    expect(derivedStats(sheet({ ...base, abilities: [{ name: "Transcender" }] })).san).toBe(
+      12 + 5 * 3,
+    );
+    expect(
+      derivedStats(
+        sheet({
+          ...base,
+          abilities: [{ name: "Transcender" }, { name: "Transcender (Golpe de Sorte)" }],
+        }),
+      ).san,
+    ).toBe(12 + 4 * 3);
+  });
+});
