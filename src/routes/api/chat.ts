@@ -12,7 +12,6 @@ import {
 } from "ai";
 import { z } from "zod";
 
-const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 
 const SYSTEM_PROMPT = `Você é o FichaMaker, um assistente de IA especializado em RPG de mesa (tabletop RPG). Você responde SEMPRE em português brasileiro.
 
@@ -106,10 +105,9 @@ export const Route = createFileRoute("/api/chat")({
         }
 
         const { normalizeSheet, validateSheet } = await import("@/lib/sheets");
-        const { createGatewayProvider, embedTexts, describeAiError, CHAT_MODEL } = await import("@/lib/gateway.server");
+        const { embedTexts, describeAiError } = await import("@/lib/gateway.server");
         const { searchWeb } = await import("@/lib/websearch.server");
         const { sheetTools } = await import("@/lib/chat-tools.server");
-        const gateway = createGatewayProvider();
         const modelMessages = await convertToModelMessages(messages);
 
         // Busca antecipada: procura nos livros com o texto da pergunta enquanto a IA é preparada,
@@ -158,14 +156,6 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
-        // Fallback opcional: Gemini direto com a chave do usuário (só usado se o gateway falhar)
-        const geminiKey = process.env["GEMINI_API_KEY"];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let geminiModel: any = null;
-        if (geminiKey) {
-          const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
-          geminiModel = createGoogleGenerativeAI({ apiKey: geminiKey })(GEMINI_FALLBACK_MODEL);
-        }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         /** correção pedida quando a 1ª versão citou coisas que não existem nos livros */
@@ -443,19 +433,15 @@ export const Route = createFileRoute("/api/chat")({
               return true;
             };
             // Ordem: IA principal (Lovable, NVIDIA ou Gemini), depois Gemini e os outros modelos da NVIDIA.
-            const { nvidiaModels } = await import("@/lib/gateway.server");
-            const nvidia = nvidiaModels();
+            // Modelos na ordem da tarefa "regras" (Gemini primeiro; ver aiCandidates)
+            const { aiCandidates } = await import("@/lib/gateway.server");
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const candidates: { label: string; model: any }[] = [
-              { label: process.env["LOVABLE_API_KEY"] ? "Lovable" : nvidia[0] ? nvidia[0].id : "Gemini", model: gateway(CHAT_MODEL) },
-            ];
-            if (geminiModel && (process.env["LOVABLE_API_KEY"] || nvidia.length > 0)) candidates.push({ label: "Gemini", model: geminiModel });
-            for (const m of process.env["LOVABLE_API_KEY"] ? nvidia : nvidia.slice(1)) candidates.push({ label: m.id, model: m.model });
+            const candidates: { label: string; model: any }[] = aiCandidates("regras");
             const attempt = async (): Promise<boolean> => {
-            // Corrida: as duas primeiras IAs começam juntas; a que mandar conteúdo primeiro responde
-            // e a outra é cancelada. Desligue com AI_RACE=off (gasta o dobro de chamadas).
+            // Corrida (opcional, AI_RACE=on): as duas primeiras começam juntas e a mais rápida responde.
+            // Desligada por padrão: nas regras vale mais o modelo certo do que o mais rápido.
             let rest = candidates;
-            if (candidates.length >= 2 && process.env["AI_RACE"] !== "off") {
+            if (candidates.length >= 2 && process.env["AI_RACE"] === "on") {
               const [a, b] = candidates as [(typeof candidates)[number], (typeof candidates)[number]];
               rest = candidates.slice(2);
               try {

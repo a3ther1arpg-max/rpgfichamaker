@@ -13,7 +13,7 @@
 
 ## Arquitetura
 - Chat streaming: rota de servidor `src/routes/api/chat.ts` (não createServerFn) — precisa de stream; auth via bearer token verificado com supabaseAdmin.
-- Modelo de chat: IA do Lovable (gateway) é a principal; Gemini direto (GEMINI_API_KEY) é a 1ª reserva e Kimi K3 via NVIDIA (NVIDIA_API_KEY, `src/lib/kimi.server.ts`) a última — o usuário quer usar as próprias chaves; troca só se o modelo falhar antes do primeiro conteúdo.
+- Modelos por tarefa (`aiCandidates` em `src/lib/gateway.server.ts`, tudo gratuito): "regras" (chat) usa Gemini primeiro (`GEMINI_MODEL`, padrão Flash) e Kimi/NVIDIA de reserva; "mestre" (combate) usa Kimi/NVIDIA primeiro e Gemini de reserva. Ordem trocável por `AI_ORDER_REGRAS` / `AI_ORDER_MESTRE`; a corrida entre modelos só com `AI_RACE=on`. Troca de modelo só se o anterior falhar antes do primeiro conteúdo.
 - Respostas continuam no servidor se o usuário sair (consumeSseStream) e são salvas no onFinish; o chat busca a resposta no banco ao voltar.
 - Biblioteca pública: `documents.visibility='public'` é legível por qualquer logado e entra no `match_chunks`; PDFs abrem via `getDocumentUrl` (assina com admin após checar acesso por RLS). Fichas com `public_token` aparecem em "Fichas públicas". Listas próprias filtram por user_id.
 - Embeddings: 1024 dimensões (`EMBEDDING_DIMENSIONS` em `src/lib/gateway.server.ts`; coluna `vector(1024)`, função `match_chunks`). Com NVIDIA_API_KEY usa os modelos em `NVIDIA_EMBED_MODELS` (pula os desligados, 404/410); senão Gemini `gemini-embedding-2`. Trocar de modelo exige reindexar tudo (`supabase/reindexar.sql`).

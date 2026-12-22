@@ -302,3 +302,44 @@ export async function embedTexts(texts: string[], kind: "passage" | "query" = "p
   }
   return embedViaGateway(texts);
 }
+
+// ---------- modelos por tarefa ----------
+/**
+ * Cada tarefa usa os modelos na ordem em que vai melhor (todos gratuitos):
+ * - "regras" (chat: perguntas de regras, livros, fichas): Gemini primeiro — segue melhor o texto
+ *   dos livros e não solta caracteres de outros idiomas; Kimi (NVIDIA) de reserva.
+ * - "mestre" (combate: muitas ferramentas em sequência): Kimi primeiro — melhor com ferramentas;
+ *   Gemini de reserva.
+ * Troque a ordem sem mexer no código: AI_ORDER_REGRAS / AI_ORDER_MESTRE = "gemini,nvidia,lovable".
+ * O modelo do Gemini pode ser trocado em GEMINI_MODEL (padrão: o Flash, que é rápido e gratuito).
+ */
+export type AiTask = "regras" | "mestre";
+const DEFAULT_ORDER: Record<AiTask, string[]> = {
+  regras: ["gemini", "lovable", "nvidia"],
+  mestre: ["lovable", "nvidia", "gemini"],
+};
+
+export function aiCandidates(
+  task: AiTask,
+): { label: string; model: ReturnType<ReturnType<typeof createGatewayProvider>> }[] {
+  const env = process.env[task === "regras" ? "AI_ORDER_REGRAS" : "AI_ORDER_MESTRE"];
+  const order = (
+    env ? env.split(",").map((x) => x.trim().toLowerCase()) : DEFAULT_ORDER[task]
+  ).filter(Boolean);
+  const out: { label: string; model: ReturnType<ReturnType<typeof createGatewayProvider>> }[] = [];
+  const geminiKey = process.env["GEMINI_API_KEY"];
+  const geminiId = (process.env["GEMINI_MODEL"]?.trim() || CHAT_MODEL).replace(/^google\//, "");
+  for (const name of order) {
+    if (name === "gemini" && geminiKey)
+      out.push({
+        label: `Gemini (${geminiId})`,
+        model: createGoogleGenerativeAI({ apiKey: geminiKey })(geminiId) as never,
+      });
+    else if (name === "lovable" && process.env["LOVABLE_API_KEY"])
+      out.push({ label: "Lovable", model: createGatewayProvider()(CHAT_MODEL) });
+    else if (name === "nvidia")
+      for (const m of nvidiaModels()) out.push({ label: m.id, model: m.model as never });
+  }
+  if (!out.length) throw new Error(NO_AI_KEY_MESSAGE);
+  return out;
+}

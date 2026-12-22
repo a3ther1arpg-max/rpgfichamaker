@@ -769,15 +769,10 @@ export const Route = createFileRoute("/api/combat")({
               if (!content) for (const p of pending) writer.write(p as never);
               return true;
             };
-            // Ordem: IA principal (Lovable, NVIDIA ou Gemini), depois Gemini e os outros modelos da NVIDIA.
-            const { nvidiaModels } = await import("@/lib/gateway.server");
-            const nvidia = nvidiaModels();
+            // Modelos na ordem da tarefa "mestre" (Kimi primeiro: melhor com ferramentas; ver aiCandidates)
+            const { aiCandidates } = await import("@/lib/gateway.server");
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const candidates: { label: string; model: any }[] = [
-              { label: process.env["LOVABLE_API_KEY"] ? "Lovable" : nvidia[0] ? nvidia[0].id : "Gemini", model: gateway(CHAT_MODEL) },
-            ];
-            if (geminiModel && (process.env["LOVABLE_API_KEY"] || nvidia.length > 0)) candidates.push({ label: "Gemini", model: geminiModel });
-            for (const m of process.env["LOVABLE_API_KEY"] ? nvidia : nvidia.slice(1)) candidates.push({ label: m.id, model: m.model });
+            const candidates: { label: string; model: any }[] = aiCandidates("mestre");
             for (const c of candidates) {
               currentLabel = c.label;
               try {
