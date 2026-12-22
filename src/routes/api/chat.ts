@@ -116,6 +116,8 @@ export const Route = createFileRoute("/api/chat")({
         // e entrega os trechos já no prompt (evita uma volta de ferramenta, que é a parte lenta).
         let preContext = "";
         /** o que foi enviado à IA antes de ela responder (registro de evidências) */
+        /** registros da base achados para a pergunta (usados se a IA insistir em inventar) */
+        let kbFound: { name: string; book: string; page: number | null; line: string }[] = [];
         const evidence: { kb: { id: string; name: string; book: string; page: number | null }[]; chunks: { document_id: string; title: string; page: number | null }[] } = { kb: [], chunks: [] };
         if (userText && userText.trim().length >= 3) {
           // Base de conhecimento organizada primeiro: valores exatos, com livro e página.
@@ -127,6 +129,7 @@ export const Route = createFileRoute("/api/chat")({
             ]);
             if (kb.length > 0) {
               evidence.kb = kb.map((h) => ({ id: h.id, name: h.name, book: h.book_title, page: h.page }));
+              kbFound = kb.slice(0, 12).map((h) => ({ name: h.name, book: h.book_title, page: h.page, line: kbLine(h) }));
               preContext +=
                 "\n\nREGISTROS DA BASE DE CONHECIMENTO (conferidos nos livros; use estes valores EXATAMENTE e cite livro e página; se a pergunta pede uma lista, liste todos os pertinentes; use search_knowledge para buscar mais):\n" +
                 kb.map(kbLine).join("\n");
@@ -174,6 +177,8 @@ export const Route = createFileRoute("/api/chat")({
             system: SYSTEM_PROMPT + ordemRulesText() + preContext + extraSystem,
             messages: modelMessages,
             stopWhen: stepCountIs(50),
+            // menos criatividade: regras precisam sair iguais ao livro
+            temperature: 0.2,
             tools: {
             search_knowledge: tool({
               description:
@@ -329,7 +334,13 @@ export const Route = createFileRoute("/api/chat")({
             const writer = {
               write: (chunk: unknown) => {
                 const c = chunk as { type: string; delta?: string; toolName?: string };
-                if (c.type === "text-delta" && c.delta) answer += c.delta;
+                if (c.type === "text-delta" && c.delta) {
+                  // o modelo às vezes solta caracteres de outros idiomas ("某些"): fora
+                  const delta = c.delta.replace(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]+/g, "");
+                  answer += delta;
+                  buffer.push({ ...c, delta });
+                  return;
+                }
                 if (c.toolName && SIDE_EFFECT_TOOLS.test(c.toolName)) sideEffect = true;
                 buffer.push(chunk);
               },
@@ -484,6 +495,26 @@ export const Route = createFileRoute("/api/chat")({
                 buffer = first.buffer;
                 answer = first.answer;
               } else missing = again;
+            }
+            // Ainda citando o que não existe (e sem ter mexido em ficha): a resposta inventada não sai.
+            // No lugar, vai só o que a base encontrou, com livro e página.
+            if (missing.length && !sideEffect) {
+              const keep = buffer.filter((c) => {
+                const ty = (c as { type: string }).type;
+                return !ty.startsWith("text-") && ty !== "reasoning-delta";
+              });
+              const id = `grounded-${Date.now()}`;
+              const lines = kbFound.length
+                ? `O que os livros têm relacionado à sua pergunta:\n\n${kbFound.map((k) => `- **${k.name}** — ${k.book}${k.page != null ? `, p. ${k.page}` : ""}`).join("\n")}\n\nSe quiser, pergunte sobre um deles que eu explico com o texto do livro.`
+                : "Não achei nada relacionado na base. Tente com outras palavras ou o nome exato do que procura.";
+              const text = `Não encontrei isso confirmado nos livros da Biblioteca — a resposta que a IA montou citava coisas que não existem (${missing.map((m) => `*${m}*`).join(", ")}), então ela foi descartada.\n\n${lines}`;
+              const fin = keep.filter((c) => (c as { type: string }).type === "finish");
+              for (const c of keep) if ((c as { type: string }).type !== "finish") realWriter.write(c as never);
+              realWriter.write({ type: "text-start", id } as never);
+              realWriter.write({ type: "text-delta", id, delta: text } as never);
+              realWriter.write({ type: "text-end", id } as never);
+              for (const c of fin) realWriter.write(c as never);
+              return;
             }
             // entrega a resposta conferida; o que ainda não tiver confirmação vai marcado no fim
             const finish = buffer.filter((c) => (c as { type: string }).type === "finish");

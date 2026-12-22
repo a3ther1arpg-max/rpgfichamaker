@@ -8,7 +8,7 @@ const GENERIC =
 /** Nomes próprios que a resposta apresenta como coisas do livro (negrito e títulos de lista). */
 export function claimedNames(text: string): string[] {
   const out = new Set<string>();
-  const add = (raw: string) => {
+  const add = (raw: string, maxWords = 5) => {
     const n = raw
       .replace(/[*_`"“”]/g, "")
       .replace(/\s*\(.*?\)\s*$/, "")
@@ -19,7 +19,14 @@ export function claimedNames(text: string): string[] {
       )
       .trim();
     if (n.length < 4 || n.length > 60) return;
-    if (!/^[A-ZÀ-Ú]/.test(n) || n.split(/\s+/).length > 6) return;
+    if (!/^[A-ZÀ-Ú]/.test(n) || n.split(/\s+/).length > maxWords) return;
+    // títulos descritivos ("Como funciona", "Por que...") não são nomes de coisas do livro
+    if (
+      /^(como|por|quando|onde|qual|quais|se|para|você|voce|isso|isto|exemplo|regras? (de|do|da|para)|dicas?|resumo|passo)\b/i.test(
+        n,
+      )
+    )
+      return;
     if (GENERIC.test(n) || /\d/.test(n) || /[:=]/.test(n)) return;
     out.add(n);
   };
@@ -30,8 +37,8 @@ export function claimedNames(text: string): string[] {
   for (const m of text.matchAll(/^\s*(?:\d+[.)]|[-•])\s+([^\n]{3,120})$/gm)) {
     const line = m[1]!.replace(/[*_]/g, "");
     const [head, ...tail] = line.split(/\s*[:–—]\s*/);
-    if (head && KIND.test(head.trim()) && tail.length) add(tail[0]!);
-    else if (head) add(head.split(/\s+-\s+/)[0]!);
+    if (head && KIND.test(head.trim()) && tail.length) add(tail[0]!, 4);
+    else if (head) add(head.split(/\s+-\s+/)[0]!, 4);
   }
   return [...out].slice(0, 15);
 }

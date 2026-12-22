@@ -124,12 +124,19 @@ const SMALL = new Set([
 
 /** O símbolo de dado dos livros sai como "O" no texto: "–O" = –1d20, "+OO" = +2d20, "3O+10" = 3d20+10. */
 export function fixDice(t) {
-  return t
-    .replace(/([+\-–])\s?(\d+)O\b/g, (_, s, n) => `${s}${n}d20`)
-    .replace(/([+\-–])(O{1,5})\b/g, (_, s, os) => `${s}${os.length}d20`)
-    .replace(/\b(\d+)O([+\-–]\d+)/g, "$1d20$2")
-    .replace(/\b(\d+)O\b/g, "$1d20")
-    .replace(/\b(\d+)dO\b/g, "$1d20");
+  return (
+    t
+      .replace(/([+\-–])\s?(\d+)O\b/g, (_, s, n) => `${s}${n}d20`)
+      .replace(/([+\-–])(O{1,5})\b/g, (_, s, os) => `${s}${os.length}d20`)
+      .replace(/\b(\d+)O([+\-–]\d+)/g, "$1d20$2")
+      .replace(/\b(\d+)O\b/g, "$1d20")
+      // "Fortitude O+5" / "OO+10": o símbolo sozinho vale 1d20 (dois símbolos, 2d20)
+      .replace(
+        /(^|[\s(|,])(O{1,5})([+\-–]\d+)/g,
+        (_, pre, os, rest) => `${pre}${os.length}d20${rest}`,
+      )
+      .replace(/\b(\d+)dO\b/g, "$1d20")
+  );
 }
 
 /** "MARTÍRIO DE SANGUE" → "Martírio de Sangue" (nomes em caixa alta). */
@@ -206,6 +213,25 @@ const requirementsOf = (t) =>
   /Pré-requisitos?:\s*([^.]+(?:\.\d+[^.]*)?)\./.exec(t)?.[1]?.trim() ?? null;
 const costOf = (t) => /\b(\d+)\s*PE\b/.exec(t)?.[0] ?? null;
 
+const SHORT_OK = new Set(
+  "a e o é à ao as os de do da em no na um se ou só já há me te lhe nos eu tu ele vai pé fé pe pv dt rd nv vd ii iv vi ex".split(
+    " ",
+  ),
+);
+/** Quanto o texto está picotado: fração de "palavras" curtas que não são palavras de verdade. */
+export function garble(text) {
+  // dados ("1d6"), números e siglas em maiúsculas (AGI, PV) não contam
+  const words = text
+    .split(/\s+/)
+    .filter((w) => /[a-zà-ú]/i.test(w) && !/\d/.test(w) && !/^[A-ZÀ-Ú]{2,}$/.test(w));
+  if (words.length < 30) return 0;
+  const bad = words.filter((w) => {
+    const x = w.toLowerCase().replace(/[^a-zà-ú]/g, "");
+    return x.length > 0 && x.length <= 2 && !SHORT_OK.has(x);
+  }).length;
+  return bad / words.length;
+}
+
 function loadBook(dir, mode) {
   const idx = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
   const lines = [];
@@ -223,12 +249,16 @@ function loadBook(dir, mode) {
     return pdf - best;
   };
   for (const p of idx.pages) {
-    const file = join(
-      dir,
-      `${mode === "raw" ? "r" : "p"}${String(p.pdf_page).padStart(4, "0")}.txt`,
-    );
+    const nn = String(p.pdf_page).padStart(4, "0");
+    const file = join(dir, `${mode === "raw" ? "r" : "p"}${nn}.txt`);
     if (!existsSync(file)) continue;
-    const raw = readFileSync(file, "utf8");
+    let raw = readFileSync(file, "utf8");
+    // página com letras soltas (texto sobreposto no PDF): usa o outro modo, se ele estiver limpo
+    const other = join(dir, `${mode === "raw" ? "p" : "r"}${nn}.txt`);
+    if (garble(raw) > 0.05 && existsSync(other)) {
+      const alt = readFileSync(other, "utf8");
+      if (garble(alt) < garble(raw) / 2) raw = alt;
+    }
     const ls = raw
       .replace(/\u00ad/g, "")
       .replace(/[\ue000-\uf8ff]/g, " ") // ícones do livro (caracteres de uso privado)

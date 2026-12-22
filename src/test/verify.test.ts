@@ -21,3 +21,15 @@ describe("answer verification", () => {
     expect(verificationNote(["Anel de Energia"])).toMatch(/não confirmada/);
   });
 });
+
+describe("answer verification ignores descriptive headings", () => {
+  it("keeps entity names, skips headings", () => {
+    const names = claimedNames(
+      `1. Como funciona o bloqueio\n2. Regras de combate\n**Dedicação** dá +1 no limite.\n3. Presença Poderosa: soma a Presença`,
+    );
+    expect(names).toContain("Dedicação");
+    expect(names).toContain("Presença Poderosa");
+    expect(names).not.toContain("Como funciona o bloqueio");
+    expect(names).not.toContain("Regras de combate");
+  });
+});

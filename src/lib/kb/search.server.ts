@@ -132,9 +132,16 @@ export async function searchKnowledge(
     if (error) throw new Error(error.message);
     return (data ?? []) as KbHit[];
   };
-  const first = await run(cats.length ? cats : null);
-  if (first.length > 0 || cats.length === 0) return first;
-  return run(null);
+  // categoria sugerida pela pergunta e a base toda juntas: "itens que aumentam o limite de PE"
+  // também precisa achar poderes que fazem isso
+  const [inCat, all] = await Promise.all([
+    cats.length ? run(cats) : Promise.resolve([] as KbHit[]),
+    run(null),
+  ]);
+  const byId = new Map<string, KbHit>();
+  for (const h of [...inCat.map((h) => ({ ...h, score: h.score * 1.15 })), ...all])
+    if (!byId.has(h.id) || byId.get(h.id)!.score < h.score) byId.set(h.id, h);
+  return [...byId.values()].sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 30);
 }
 
 /** Registro em uma linha para o prompt da IA (com livro e página, para citar). */
