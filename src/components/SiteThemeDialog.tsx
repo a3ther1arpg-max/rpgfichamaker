@@ -14,6 +14,7 @@ import {
   type SiteTheme,
 } from "@/lib/site-theme";
 import { dice3dEnabled, setDice3d } from "@/lib/roll-events";
+import { useIssuesMode } from "@/lib/issues-pref";
 
 function ImageField({
   label,
@@ -96,6 +97,7 @@ export function SiteThemeDialog({ value, onClose }: { value: SiteTheme; onClose:
   const [t, setT] = useState<SiteTheme>(value);
   const [saving, setSaving] = useState(false);
   const [dice3d, setD3] = useState(dice3dEnabled());
+  const [issueMode, setIssueMode] = useIssuesMode();
   const { accent, accent2 } = themeColors(t);
 
   // prévia ao vivo (volta ao salvo se fechar sem salvar)
@@ -303,6 +305,19 @@ export function SiteThemeDialog({ value, onClose }: { value: SiteTheme; onClose:
               }}
             />
             Animação 3D do dado ao rolar
+          </label>
+
+          <label className="mb-5 flex items-center gap-2 text-xs text-foreground">
+            Avisos de regras nas fichas
+            <select
+              className="ml-auto rounded border border-white/10 bg-black/40 px-2 py-1 text-xs text-foreground focus:border-primary focus:outline-none"
+              value={issueMode}
+              onChange={(e) => setIssueMode(e.target.value as "panel" | "mini" | "off")}
+            >
+              <option value="panel">No topo da ficha</option>
+              <option value="mini">Minimizados (botão no topo)</option>
+              <option value="off">Não mostrar</option>
+            </select>
           </label>
 
           <div className="flex items-center gap-2">

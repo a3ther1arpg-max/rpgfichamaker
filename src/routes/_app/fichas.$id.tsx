@@ -10,6 +10,7 @@ import {
   Copy,
   FileDown,
   Globe,
+  Minus,
   Pencil,
   Plus,
   Save,
@@ -27,6 +28,7 @@ import { ThemePicker } from "@/components/sheet/ThemeParts";
 import { ThreatView } from "@/components/sheet/ThreatView";
 import { sheetTheme, themeStyle } from "@/lib/themes";
 import { toggleSheetShare } from "@/lib/share.functions";
+import { useIssuesMode, type IssuesMode } from "@/lib/issues-pref";
 import {
   ATTRS,
   KIND_LABEL,
@@ -174,28 +176,107 @@ function Pool({
   );
 }
 
-function IssuesPanel({ issues }: { issues: { level: string; message: string }[] }) {
+type IssueList = { level: string; message: string }[];
+
+function IssueItems({ issues }: { issues: IssueList }) {
+  return (
+    <ul className="space-y-1 text-sm text-foreground/85">
+      {issues.map((i, k) => (
+        <li key={k}>
+          <span className="font-semibold uppercase text-amber-300/90">{i.level}:</span> {i.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Painel de avisos no topo da ficha: abre/fecha, minimiza para o cabeçalho ou some. */
+function IssuesPanel({ issues, onMode }: { issues: IssueList; onMode: (m: IssuesMode) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-2.5">
+      <div className="flex items-center gap-2 text-sm text-amber-200/90">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <AlertTriangle className="size-4 shrink-0" /> {issues.length} observaç
+          {issues.length === 1 ? "ão" : "ões"} pelas regras
+          <span className="ml-auto text-xs text-muted-foreground">{open ? "ocultar" : "ver"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onMode("mini")}
+          className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground"
+          title="Minimizar: os avisos ficam só num botão no topo"
+        >
+          <Minus className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onMode("off")}
+          className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground"
+          title="Não mostrar avisos (reative em Aparência do site)"
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {open && (
+        <div className="mt-2">
+          <IssueItems issues={issues} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Avisos minimizados: um botão pequeno no cabeçalho que abre a lista. */
+function IssuesButton({ issues, onMode }: { issues: IssueList; onMode: (m: IssuesMode) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 text-left text-sm text-amber-200/90"
+        className="flex items-center gap-1 rounded-lg border border-amber-500/30 px-2 py-1.5 text-xs text-amber-200/90 hover:border-amber-400"
+        title="Avisos de regras"
       >
-        <AlertTriangle className="size-4" /> {issues.length} observaç
-        {issues.length === 1 ? "ão" : "ões"} pelas regras
-        <span className="ml-auto text-xs text-muted-foreground">{open ? "ocultar" : "ver"}</span>
+        <AlertTriangle className="size-3.5" /> {issues.length}
       </button>
       {open && (
-        <ul className="mt-2 space-y-1 text-sm text-foreground/85">
-          {issues.map((i, k) => (
-            <li key={k}>
-              <span className="font-semibold uppercase text-amber-300/90">{i.level}:</span>{" "}
-              {i.message}
-            </li>
-          ))}
-        </ul>
+        <div className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[90vw] rounded-xl border border-amber-500/25 bg-card p-3 shadow-xl">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-amber-200/90">
+            <AlertTriangle className="size-3.5" /> Avisos de regras
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="ml-auto text-muted-foreground hover:text-foreground"
+              aria-label="Fechar"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <div className="max-h-72 overflow-y-auto">
+            <IssueItems issues={issues} />
+          </div>
+          <div className="mt-3 flex gap-3 border-t border-white/10 pt-2 text-[11px]">
+            <button
+              type="button"
+              className="text-primary hover:underline"
+              onClick={() => onMode("panel")}
+            >
+              Mostrar no topo da ficha
+            </button>
+            <button
+              type="button"
+              className="ml-auto text-muted-foreground hover:text-foreground"
+              onClick={() => onMode("off")}
+            >
+              Não mostrar mais
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -224,6 +305,11 @@ function SheetPage() {
   const shareUrl = token ? `${window.location.origin}/ficha/${token}` : null;
 
   const { issues } = useMemo(() => validateSheet(s, { autoFix: false }), [s]);
+  const [issueMode, setIssueMode] = useIssuesMode();
+  const issuesBtn =
+    issueMode === "mini" && issues.length > 0 ? (
+      <IssuesButton issues={issues} onMode={setIssueMode} />
+    ) : null;
   const d = useMemo(() => derivedStats(s), [s]);
   const isOrdem = s.system === "ordem";
 
@@ -404,6 +490,7 @@ function SheetPage() {
         <span className="truncate font-display font-semibold text-foreground">{s.name}</span>
         {readOnly ? (
           <div className="ml-auto flex gap-2">
+            {issuesBtn}
             <span className="hidden items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs text-foreground sm:flex">
               <Globe className="size-3.5 text-primary" /> Ficha pública de outro jogador ·
               alterações não são salvas
@@ -417,6 +504,7 @@ function SheetPage() {
           </div>
         ) : (
           <div className="ml-auto flex gap-2">
+            {issuesBtn}
             {s.kind === "creature" && (
               <button
                 onClick={() => setEditThreat(!editThreat)}
@@ -476,7 +564,9 @@ function SheetPage() {
         <div
           className={`mx-auto w-full space-y-4 px-4 py-6 ${isOrdem ? "max-w-[1500px]" : "max-w-[1280px]"}`}
         >
-          {issues.length > 0 && <IssuesPanel issues={issues} />}
+          {issueMode === "panel" && issues.length > 0 && (
+            <IssuesPanel issues={issues} onMode={setIssueMode} />
+          )}
           {isOrdem ? (
             <OrdemSheet s={s} set={set} readOnly={readOnly} />
           ) : (
