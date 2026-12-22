@@ -54,6 +54,9 @@ import {
   CLASS_FEATURES,
   ORIGINS,
   OP_CLASS_NAMES,
+  NEX0_CLASSES,
+  isNex0Class,
+  isSurvivor,
   PATENTS,
   RITUAL_COST,
   TRAILS,
@@ -842,7 +845,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   };
 
   /** Atualiza e, com automação ligada, completa poderes de classe/trilha/origem do NEX atual. */
-  function upd(patch: Partial<Sheet>) {
+  function upd(input: Partial<Sheet>) {
+    const patch: Partial<Sheet> = { ...input };
+    // pessoa comum (Mundano/Sobrevivente) é NEX 0%; ao virar agente, começa no NEX 5%
+    if (patch.className !== undefined && patch.className !== s.className) {
+      if (isNex0Class(patch.className)) {
+        patch.level = 0;
+        if (isSurvivor(patch.className) && !s.stage) patch.stage = 1;
+      } else if (isNex0Class(s.className) && s.level === 0) patch.level = 5;
+    }
     const merged = { ...s, ...patch };
     const sync = syncProgression(merged, kbExtra);
     const out: Partial<Sheet> = sync ? { ...patch, ...sync } : { ...patch };
@@ -1178,14 +1189,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const powerEntries: PickerEntry[] = useMemo(() => {
     const out: PickerEntry[] = [];
     const extra = (p: (typeof ALL_POWERS)[number]) => [p.mods?.length ? "automático" : undefined];
-    for (const cls of OP_CLASS_NAMES) {
+    for (const cls of [...OP_CLASS_NAMES, ...NEX0_CLASSES]) {
+      const step = (n: number) => (cls === "Sobrevivente" ? `Estágio ${n}` : `NEX ${n}%`);
       (CLASS_FEATURES[cls] ?? []).forEach((f, j) =>
         out.push({
           key: `f:${cls}:${j}`,
           name: f.name,
           group: cls,
           sub: "Habilidades de classe",
-          subtitle: `NEX ${f.nex}%`,
+          subtitle: step(f.nex),
           summary: f.summary,
         }),
       );
@@ -1211,7 +1223,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             name: tp.name,
             group: cls,
             sub: `Trilha: ${tr.name}`,
-            subtitle: `${tr.name} · NEX ${tp.nex}%`,
+            subtitle: `${tr.name} · ${step(tp.nex)}`,
             summary: tp.summary,
             chips: extra(ALL_POWERS[i]!),
           });
@@ -1769,27 +1781,59 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         />
 
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
-            <select
-              className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none"
-              value={s.level}
-              onChange={(e) => upd({ level: Number(e.target.value) })}
+          {isNex0Class(s.className) ? (
+            <div
+              className="rounded-lg border border-border bg-black/30 px-2 py-2"
+              title={
+                isSurvivor(s.className)
+                  ? "Sobrevivente: NEX 0%, evolui por estágio (1 a 5) ao fim de cada missão"
+                  : "Mundano: NEX 0%. Ao chegar no NEX 5%, troque a classe para Combatente, Especialista ou Ocultista"
+              }
             >
-              {OP_NEX_VALUES.map((n) => (
-                <option key={n} value={n} className="bg-card">
-                  {s.useLevel ? `Nível ${nexLevel(n)}` : `${n}%`}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => set({ useLevel: s.useLevel ? undefined : true })}
-              className={`${label} hover:text-primary`}
-              title="Alternar entre NEX e Nível (1 a 20)"
-            >
-              {s.useLevel ? `Nível · NEX ${s.level}%` : `NEX · Nv ${nexLevel(s.level)}`}
-            </button>
-          </div>
+              {isSurvivor(s.className) ? (
+                <select
+                  aria-label="Estágio"
+                  disabled={!!readOnly}
+                  className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none"
+                  value={s.stage ?? 1}
+                  onChange={(e) => upd({ stage: Number(e.target.value) })}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n} className="bg-card">
+                      {n}º
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="font-display text-lg font-bold text-foreground">0%</div>
+              )}
+              <div className={label}>
+                {isSurvivor(s.className) ? "Estágio · NEX 0%" : "NEX · pessoa comum"}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
+              <select
+                className="w-full bg-transparent text-center font-display text-lg font-bold text-foreground focus:outline-none"
+                value={s.level}
+                onChange={(e) => upd({ level: Number(e.target.value) })}
+              >
+                {OP_NEX_VALUES.map((n) => (
+                  <option key={n} value={n} className="bg-card">
+                    {s.useLevel ? `Nível ${nexLevel(n)}` : `${n}%`}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => set({ useLevel: s.useLevel ? undefined : true })}
+                className={`${label} hover:text-primary`}
+                title="Alternar entre NEX e Nível (1 a 20)"
+              >
+                {s.useLevel ? `Nível · NEX ${s.level}%` : `NEX · Nv ${nexLevel(s.level)}`}
+              </button>
+            </div>
+          )}
           <div className="rounded-lg border border-border bg-black/30 px-2 py-2">
             <div className="font-display text-lg font-bold text-foreground">{peTurn || "—"}</div>
             <div className={label}>PE / Turno</div>
@@ -3341,13 +3385,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
           entries={[...powerEntries, ...kbPowerEntries]}
           groups={[
             ...OP_CLASS_NAMES,
+            ...NEX0_CLASSES.filter((c) => fold(s.className ?? "").includes(fold(c))),
             "Origens",
             "Poderes paranormais",
             ...([...powerEntries, ...kbPowerEntries].some((e) => e.group === "Gerais")
               ? ["Gerais"]
               : []),
           ]}
-          initialGroup={OP_CLASS_NAMES.find((c) => fold(s.className ?? "").includes(fold(c)))}
+          initialGroup={[...OP_CLASS_NAMES, ...NEX0_CLASSES].find((c) =>
+            fold(s.className ?? "").includes(fold(c)),
+          )}
           owned={ownedPowers}
           onPick={pickPower}
           onClose={() => setPicker(null)}

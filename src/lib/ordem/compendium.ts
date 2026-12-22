@@ -271,7 +271,39 @@ export const CLASS_FEATURES: Record<string, { nex: number; name: string; summary
       summary: "Escolha um poder de ocultista ou o primeiro poder de outra trilha de ocultista.",
     },
   ],
+  // Personagens de NEX 0% (livro base, p. 171): sem progressão; no NEX 5% vira uma das 3 classes.
+  Mundano: [
+    {
+      nex: 0,
+      name: "Empenho",
+      summary: "Ao fazer um teste de perícia, pode gastar 1 PE para receber +2 nesse teste.",
+    },
+  ],
+  // Sobrevivendo ao Horror, p. 30: aqui "nex" é o ESTÁGIO (1 a 5), não o NEX.
+  Sobrevivente: [
+    {
+      nex: 1,
+      name: "Empenho",
+      summary: "Ao fazer um teste de perícia, pode gastar 1 PE para receber +2 nesse teste.",
+    },
+    {
+      nex: 3,
+      name: "Aumento de Atributo",
+      summary: "No 3º estágio, +1 em um atributo à escolha (no máximo 3).",
+    },
+    {
+      nex: 5,
+      name: "Cicatrizado",
+      summary:
+        "Escolha um perigo paranormal de um elemento que já enfrentou: –1d20 em testes de resistência contra ele. Uma vez por sessão, como reação, sacrifique 1 PV permanente para ignorar um dano mental ou gasto de PE, ou 1 PE permanente para reduzir um dano físico à metade.",
+    },
+  ],
 };
+
+/** Classes de NEX 0% (pessoas comuns): Mundano (livro base) e Sobrevivente (Sobrevivendo ao Horror). */
+export const NEX0_CLASSES = ["Mundano", "Sobrevivente"] as const;
+export const isNex0Class = (className?: string) => /mundano|sobrevivente/i.test(className ?? "");
+export const isSurvivor = (className?: string) => /sobrevivente/i.test(className ?? "");
 
 export const TRAILS: Trail[] = [
   // Combatente
@@ -686,6 +718,51 @@ export const TRAILS: Trail[] = [
           "Uma vez por rodada, ao conjurar ritual de ação padrão, 2 PE para um ataque corpo a corpo como ação livre.",
       },
       { nex: 99, name: "Lâmina do Medo", summary: "Aprende o ritual Lâmina do Medo." },
+    ],
+  },
+  // Sobrevivente (Sobrevivendo ao Horror, p. 31): "nex" = estágio (2º e 4º)
+  {
+    name: "Durão",
+    className: "Sobrevivente",
+    powers: [
+      { nex: 2, name: "Durão", summary: "+4 PV; ao subir para o 3º estágio, mais +2 PV." },
+      {
+        nex: 4,
+        name: "Pancada Forte",
+        summary:
+          "Ao atacar, pode gastar 1 PE para +1d20 no teste de ataque. Se virar combatente, perde isto, mas o Ataque Especial custa –1 PE.",
+      },
+    ],
+  },
+  {
+    name: "Esperto",
+    className: "Sobrevivente",
+    powers: [
+      { nex: 2, name: "Esperto", summary: "Fica treinado em uma perícia adicional à escolha." },
+      {
+        nex: 4,
+        name: "Entendido",
+        summary:
+          "Escolha duas perícias treinadas (exceto Luta e Pontaria): ao testá-las, pode gastar 1 PE para somar +1d4. Se virar especialista, perde isto, mas o Perito custa –1 PE.",
+      },
+    ],
+  },
+  {
+    name: "Esotérico",
+    className: "Sobrevivente",
+    powers: [
+      {
+        nex: 2,
+        name: "Esotérico",
+        summary:
+          "Ação padrão e 1 PE: sente energias paranormais em alcance curto (o mestre diz o que você percebe).",
+      },
+      {
+        nex: 4,
+        name: "Iniciado",
+        summary:
+          "Aprende e pode conjurar um ritual de 1º círculo. Se virar ocultista, ele se soma aos três rituais de Escolhido pelo Outro Lado.",
+      },
     ],
   },
 ];

@@ -6,7 +6,7 @@ export type SheetKind = "character" | "npc" | "creature";
 
 import type { AbilityTag, Element, Modifier } from "./ordem/types";
 import type { AppliedUpgrade } from "./ordem/item-mods";
-import { ORIGINS, TRAILS } from "./ordem/compendium";
+import { ORIGINS, TRAILS, isNex0Class, isSurvivor } from "./ordem/compendium";
 import { OP_CLASS_SKILLS } from "./ordem/rules-text";
 
 export type Named = {
@@ -164,6 +164,8 @@ export type Sheet = {
   diceSkin?: string | undefined;
   /** mostra o progresso como Nível (1-20) em vez de NEX (Ordem) */
   useLevel?: boolean | undefined;
+  /** estágio do Sobrevivente (1 a 5, Sobrevivendo ao Horror): ele evolui por estágio, não por NEX */
+  stage?: number | undefined;
   // Ameaças (kind = creature)
   vd?: number | undefined;
   creatureType?: string | undefined;
@@ -233,6 +235,9 @@ const OP_CLASSES: Record<
   combatente: { pv0: 20, pvN: 4, pe0: 2, peN: 2, san0: 12, sanN: 3 },
   especialista: { pv0: 16, pvN: 3, pe0: 3, peN: 3, san0: 16, sanN: 4 },
   ocultista: { pv0: 12, pvN: 2, pe0: 4, peN: 4, san0: 20, sanN: 5 },
+  // NEX 0%: Mundano (livro base, p. 171) não evolui; Sobrevivente (SaH, p. 30) ganha por estágio
+  mundano: { pv0: 8, pvN: 0, pe0: 1, peN: 0, san0: 8, sanN: 0 },
+  sobrevivente: { pv0: 8, pvN: 2, pe0: 2, peN: 1, san0: 8, sanN: 2 },
 };
 export const OP_NEX_VALUES = [
   5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99,
@@ -244,8 +249,10 @@ export function nexLevel(nex: number) {
   if (nex >= 99) return 20;
   return Math.max(1, Math.floor(nex / 5));
 }
-/** Pontos de atributo totais em Ordem: 4 iniciais + 1 em NEX 20/50/80/95 (+5 base de 1 cada). */
-function opAttrBudget(nex: number) {
+/** Pontos de atributo totais em Ordem: 4 iniciais + 1 em NEX 20/50/80/95 (+5 base de 1 cada).
+ *  Pessoas comuns (Mundano/Sobrevivente) recebem 3 em vez de 4; o Sobrevivente ganha +1 no 3º estágio. */
+function opAttrBudget(nex: number, className?: string, stage?: number) {
+  if (isNex0Class(className)) return 5 + 3 + (isSurvivor(className) && (stage ?? 1) >= 3 ? 1 : 0);
   return 5 + 4 + [20, 50, 80, 95].filter((n) => nex >= n).length;
 }
 
@@ -375,6 +382,10 @@ export function normalizeSheet(raw: unknown): Sheet {
     spacesLimit:
       typeof o["spacesLimit"] === "number" && o["spacesLimit"] > 0 ? o["spacesLimit"] : undefined,
     useLevel: o["useLevel"] === true ? true : undefined,
+    stage:
+      typeof o["stage"] === "number" && o["stage"] >= 1 && o["stage"] <= 5
+        ? Math.round(o["stage"])
+        : undefined,
     theme: typeof o["theme"] === "string" ? o["theme"] : undefined,
     diceSkin: typeof o["diceSkin"] === "string" ? o["diceSkin"] : undefined,
     vd: typeof o["vd"] === "number" ? o["vd"] : undefined,
@@ -440,6 +451,23 @@ export function derivedStats(s: Sheet) {
     const sw = attrSwaps(s);
     const VIG = s.attributes[sw.pv] ?? 0;
     const PRE = s.attributes[sw.pe] ?? 0;
+    if (c && isNex0Class(s.className)) {
+      // Vigor e Presença entram uma vez; o Sobrevivente soma por estágio (+2 PV, +1 PE, +2 SAN)
+      const st = isSurvivor(s.className) ? Math.min(5, Math.max(1, s.stage ?? 1)) : 1;
+      const durao =
+        isSurvivor(s.className) && norm(s.trail) === "durao"
+          ? (st >= 2 ? 4 : 0) + (st >= 3 ? 2 : 0)
+          : 0;
+      return {
+        pv: c.pv0 + VIG + (st - 1) * c.pvN + durao,
+        pe: c.pe0 + PRE + (st - 1) * c.peN,
+        san: c.san0 + (st - 1) * c.sanN,
+        pm: null,
+        defense: 10 + (s.attributes["AGI"] ?? 0),
+        // limite de PE por turno é sempre 1
+        peLimit: 1,
+      };
+    }
     return {
       pv: c ? c.pv0 + VIG + (lvl - 1) * (c.pvN + VIG) : null,
       pe: c ? c.pe0 + PRE + (lvl - 1) * (c.peN + PRE) : null,
@@ -488,7 +516,15 @@ export function validateSheet(
   const isPc = s.kind === "character";
 
   if (s.system === "ordem") {
-    if (!OP_NEX_VALUES.includes(s.level)) {
+    if (isNex0Class(s.className) && s.kind === "character") {
+      if (s.level !== 0) {
+        issues.push({
+          level: "correção",
+          message: `${s.className} é uma pessoa comum: NEX 0%${isSurvivor(s.className) ? " (evolui por estágio)" : ""}.`,
+        });
+        s.level = 0;
+      }
+    } else if (!OP_NEX_VALUES.includes(s.level)) {
       const fixed = OP_NEX_VALUES.reduce((a, b) =>
         Math.abs(b - s.level) < Math.abs(a - s.level) ? b : a,
       );
@@ -502,7 +538,8 @@ export function validateSheet(
       if (!findClass(OP_CLASSES, s.className)) {
         issues.push({
           level: "erro",
-          message: "Classe deve ser Combatente, Especialista ou Ocultista.",
+          message:
+            "Classe deve ser Combatente, Especialista ou Ocultista (ou Mundano/Sobrevivente para NEX 0%).",
         });
       }
       const vals = Object.values(s.attributes);
@@ -519,7 +556,7 @@ export function validateSheet(
         issues.push({ level: "erro", message: "Apenas um atributo pode ser reduzido a 0." });
       const total = vals.reduce((a, b) => a + b, 0);
       // reduzir um atributo a 0 dá +1 ponto, mas ele perdeu 1: o total máximo não muda
-      const budget = opAttrBudget(s.level);
+      const budget = opAttrBudget(s.level, s.className, s.stage);
       if (total > budget)
         issues.push({
           level: "erro",

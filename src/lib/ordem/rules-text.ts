@@ -13,6 +13,8 @@ export const OP_CLASS_SKILLS: Record<string, { fixed: string[]; choose: number; 
     choose: 5,
     text: "Ocultismo e Vontade + (3 + Intelecto) à escolha = 5 + INT",
   },
+  Mundano: { fixed: [], choose: 1, text: "(1 + Intelecto) à escolha" },
+  Sobrevivente: { fixed: [], choose: 1, text: "(1 + Intelecto) à escolha" },
 };
 
 export function ordemRulesText() {

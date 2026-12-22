@@ -2,7 +2,7 @@
 // e mantém poderes de classe, trilha e origem em dia com o NEX.
 
 import type { Item, Named, Sheet, Skill } from "../sheets";
-import { CLASS_FEATURES, ORIGINS, TRAILS } from "./compendium";
+import { CLASS_FEATURES, ORIGINS, TRAILS, isSurvivor } from "./compendium";
 import { ITEMS } from "./items";
 import { bookItem, gearKind, upgradeMods } from "./item-mods";
 import {
@@ -226,7 +226,8 @@ export function syncProgression(s: Sheet, extra: ExtraProgression = {}): Partial
   }[] = [...ORIGINS, ...(extra.origins ?? [])];
   let abilities = [...s.abilities];
   let skills = s.skills;
-  const nex = s.level;
+  // o Sobrevivente evolui por estágio (1 a 5): as habilidades dele usam o estágio no lugar do NEX
+  const nex = isSurvivor(s.className) ? (s.stage ?? 1) : s.level;
   const before = abilities.length;
 
   const cls = Object.keys(CLASS_FEATURES).find(
