@@ -278,7 +278,29 @@ export const kbImport = createServerFn({ method: "POST" })
         if (se) throw new Error(se.message);
       }
     }
-    return { ok: true as const, book: book.title, entries: rows.length, warnings: v.warnings };
+    // o arquivo é o livro inteiro: registros antigos que não vieram nele saem (ficam no histórico)
+    const keep = new Set(byKey.keys());
+    const { data: old } = await db
+      .from("kb_entries")
+      .select("id, dedupe_key")
+      .eq("book_id", bookId);
+    const stale = ((old ?? []) as { id: string; dedupe_key: string }[])
+      .filter((r) => !keep.has(r.dedupe_key))
+      .map((r) => r.id);
+    for (let i = 0; i < stale.length; i += 100) {
+      const { error } = await db
+        .from("kb_entries")
+        .delete()
+        .in("id", stale.slice(i, i + 100));
+      if (error) throw new Error(error.message);
+    }
+    return {
+      ok: true as const,
+      book: book.title,
+      entries: rows.length,
+      removed: stale.length,
+      warnings: v.warnings,
+    };
   });
 
 export { KB_CATEGORY_KEYS };

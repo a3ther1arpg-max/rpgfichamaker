@@ -617,7 +617,7 @@ function ImportDialog({ onClose }: { onClose: (changed: boolean) => void }) {
     <Modal title="Importar arquivo da base" onClose={() => onClose(!!result)}>
       <p className="mb-3 text-sm text-muted-foreground">
         Arquivo JSON no formato <code>fichamaker-kb/1</code>. Importar o mesmo livro de novo
-        atualiza os registros, sem duplicar.
+        substitui os registros dele (os antigos ficam no histórico).
       </p>
       <input
         type="file"
@@ -672,7 +672,7 @@ function ImportDialog({ onClose }: { onClose: (changed: boolean) => void }) {
                 const r = await run({ data: { file: raw } });
                 setResult(
                   r.ok
-                    ? `Importado: ${r.entries} registros de ${r.book}.`
+                    ? `Importado: ${r.entries} registros de ${r.book}${r.removed ? ` (${r.removed} antigos removidos)` : ""}.`
                     : `Erros: ${r.errors.join("; ")}`,
                 );
               } catch (x) {

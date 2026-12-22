@@ -231,10 +231,12 @@ function loadBook(dir, mode) {
       .replace(/\u00ad/g, "")
       .split("\n")
       .map((l) => l.replace(/\s+/g, " ").trim());
-    for (const l of ls) {
+    for (let l of ls) {
       if (!l || /^\d{1,3}$/.test(l)) continue; // número da página
       // marca d'água do comprador (nome e e-mail) e aviso da editora: nunca entram na base
       if (/[\w.+-]+@[\w-]+\.[\w.]+|@gma|jamboeditora|permitido reproduzir/i.test(l)) continue;
+      // marcador de lista do livro (sai como "I "): "I Prato Rápido. ..." → "Prato Rápido. ..."
+      if (/^I [A-ZÀ-Ú][a-zà-ú]/.test(l)) l = l.slice(2);
       lines.push({ text: l, pdf: p.pdf_page, page: pageOf(p.pdf_page) });
     }
   }
@@ -673,7 +675,10 @@ export function paragraphPass(lines, book, have) {
     }
     const m = PARA.exec(l.text);
     const first = m?.[1].split(" ")[0].toLowerCase();
-    if (m && !NOT_NAME.has(first) && !/\d/.test(m[1]) && !have.has(fold(m[1]))) {
+    // nome de verdade: sem números, sem palavras inteiras em caixa alta (títulos/tabelas)
+    const goodName =
+      m && !NOT_NAME.has(first) && !/\d/.test(m[1]) && !/\b[A-ZÀ-Ú]{3,}\b/.test(m[1]);
+    if (goodName && !have.has(fold(m[1]))) {
       close();
       cur = {
         name: m[1],
