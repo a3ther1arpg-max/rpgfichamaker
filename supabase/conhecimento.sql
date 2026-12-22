@@ -137,6 +137,28 @@ drop trigger if exists kb_entries_log on public.kb_entries;
 create trigger kb_entries_log after insert or update or delete on public.kb_entries
   for each row execute function public.kb_log_change();
 
+-- ---------- texto exato do livro (protegido) ----------
+-- Lido pela IA no servidor e pelo administrador; usuários comuns não leem direto.
+create table if not exists public.kb_sources (
+  entry_id uuid primary key references public.kb_entries (id) on delete cascade,
+  text text not null,
+  search tsvector
+);
+create or replace function public.kb_sources_tsv()
+returns trigger language plpgsql set search_path = public, extensions as $$
+begin
+  new.search := to_tsvector('portuguese', extensions.unaccent(new.text));
+  return new;
+end $$;
+drop trigger if exists kb_sources_tsv on public.kb_sources;
+create trigger kb_sources_tsv before insert or update on public.kb_sources
+  for each row execute function public.kb_sources_tsv();
+create index if not exists kb_sources_search on public.kb_sources using gin (search);
+alter table public.kb_sources enable row level security;
+drop policy if exists "kb_sources admin" on public.kb_sources;
+create policy "kb_sources admin" on public.kb_sources for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
 -- ---------- permissões ----------
 -- Todo usuário logado LÊ a base (a IA e a criação de fichas usam); só administradores alteram.
 alter table public.kb_books enable row level security;
@@ -182,7 +204,7 @@ returns table (
   damage text, critical text, item_category int, spaces numeric, data jsonb, missing text[],
   score real
 )
-language sql stable security invoker set search_path = public, extensions as $$
+language sql stable security definer set search_path = public, extensions as $$
   with query as (
     select websearch_to_tsquery('portuguese', extensions.unaccent(coalesce(q, ''))) as tsq,
            lower(extensions.unaccent(coalesce(q, ''))) as plain
@@ -190,15 +212,18 @@ language sql stable security invoker set search_path = public, extensions as $$
   select e.id, b.slug, b.title, e.category, e.subcategory, e.name, e.page, e.section, e.summary,
          e.cost, e.requirements, e.effect, e.duration, e.execution, e.range, e.target, e.resistance,
          e.element, e.circle, e.damage, e.critical, e.item_category, e.spaces, e.data, e.missing,
-         (ts_rank(e.search, query.tsq) + similarity(lower(extensions.unaccent(e.name)), query.plain))::real as score
+         (ts_rank(e.search, query.tsq) + 0.5 * coalesce(ts_rank(s.search, query.tsq), 0)
+          + similarity(lower(extensions.unaccent(e.name)), query.plain))::real as score
   from public.kb_entries e
   join public.kb_books b on b.id = e.book_id
+  left join public.kb_sources s on s.entry_id = e.id
   cross join query
   where (p_categories is null or e.category = any (p_categories))
     and (p_books is null or b.slug = any (p_books))
     and (
       coalesce(q, '') = ''
       or e.search @@ query.tsq
+      or s.search @@ query.tsq
       or similarity(lower(extensions.unaccent(e.name)), query.plain) > 0.35
     )
   order by score desc, e.name

@@ -62,6 +62,8 @@ export const kbEntrySchema = z.object({
   item_category: z.number().int().min(0).max(4).nullish(),
   spaces: z.number().min(0).max(50).nullish(),
   data: z.record(z.unknown()).optional(),
+  /** texto exato do livro (vai para a tabela protegida kb_sources, lida só pela IA e pelo admin) */
+  source_text: z.string().max(30000).nullish(),
   /** campos que o livro não traz (ex.: ["duração"]) */
   missing: z.array(z.string().trim().max(40)).max(20).optional(),
 });
@@ -127,6 +129,8 @@ const EXPECTED: Partial<Record<KbCategory, (keyof KbEntryInput)[]>> = {
 /** Campos esperados que ficaram vazios sem a marcação de "o livro não informa". */
 export function kbIncomplete(e: KbEntryInput): string[] {
   const missing = new Set((e.missing ?? []).map(kbNorm));
+  // com o texto exato do livro guardado, efeito e resumo estão cobertos
+  if (e.source_text) ["effect", "summary"].forEach((f) => missing.add(f));
   return (EXPECTED[e.category] ?? []).filter((f) => {
     const v = e[f];
     return (v === null || v === undefined || v === "") && !missing.has(kbNorm(String(f)));

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Portal } from "@/components/Portal";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -18,6 +18,7 @@ import {
 import {
   amIAdmin,
   kbDeleteEntry,
+  kbGetSource,
   kbImport,
   kbListEntries,
   kbOverview,
@@ -412,6 +413,12 @@ function EntryEditor({
   onClose: (changed: boolean) => void;
 }) {
   const save = useServerFn(kbSaveEntry);
+  const getSource = useServerFn(kbGetSource);
+  const [source, setSource] = useState<string | null>(null);
+  const [sourceEdited, setSourceEdited] = useState(false);
+  useEffect(() => {
+    if (row) void getSource({ data: { id: row.id } }).then((r) => setSource(r.text));
+  }, [row, getSource]);
   const [bookId, setBookId] = useState(row?.book_id ?? defaultBook);
   const [e, setE] = useState<KbEntryInput>(() =>
     row
@@ -533,6 +540,17 @@ function EntryEditor({
           />
         </label>
         <label className="text-xs text-muted-foreground sm:col-span-2">
+          Texto exato do livro (só a IA e o administrador veem)
+          <textarea
+            className={`${field} min-h-[120px] font-mono text-xs`}
+            value={source ?? ""}
+            onChange={(x) => {
+              setSource(x.target.value);
+              setSourceEdited(true);
+            }}
+          />
+        </label>
+        <label className="text-xs text-muted-foreground sm:col-span-2">
           O livro não informa (separado por vírgula)
           <input
             className={field}
@@ -564,7 +582,13 @@ function EntryEditor({
             setBusy(true);
             setErr(null);
             try {
-              await save({ data: { id: row?.id ?? null, book_id: bookId, entry: e } });
+              await save({
+                data: {
+                  id: row?.id ?? null,
+                  book_id: bookId,
+                  entry: sourceEdited ? { ...e, source_text: source?.trim() || null } : e,
+                },
+              });
               onClose(true);
             } catch (x) {
               setErr(x instanceof Error ? x.message : String(x));

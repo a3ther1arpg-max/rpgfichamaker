@@ -131,10 +131,11 @@ export const kbSaveEntry = createServerFn({ method: "POST" })
       .eq("id", data.book_id)
       .single();
     if (be) throw new Error(be.message);
+    const { source_text, ...entry } = data.entry;
     const row = {
-      ...data.entry,
-      data: data.entry.data ?? {},
-      missing: data.entry.missing ?? [],
+      ...entry,
+      data: entry.data ?? {},
+      missing: entry.missing ?? [],
       book_id: data.book_id,
       dedupe_key: kbDedupeKey(book.slug, data.entry.category, data.entry.name),
       updated_by: context.userId,
@@ -148,7 +149,30 @@ export const kbSaveEntry = createServerFn({ method: "POST" })
           ? "Já existe um registro com esse nome e categoria neste livro."
           : res.error.message,
       );
+    if (source_text !== undefined) {
+      const { error: se } = source_text
+        ? await db
+            .from("kb_sources")
+            .upsert({ entry_id: res.data.id, text: source_text }, { onConflict: "entry_id" })
+        : await db.from("kb_sources").delete().eq("entry_id", res.data.id);
+      if (se) throw new Error(se.message);
+    }
     return { id: res.data.id as string };
+  });
+
+/** Texto exato do livro de um registro (só administradores; o banco recusa os demais). */
+export const kbGetSource = createServerFn({ method: "GET" })
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ data, context }) => {
+    const db = context.supabase as Db;
+    await assertAdmin(db);
+    const { data: row } = await db
+      .from("kb_sources")
+      .select("text")
+      .eq("entry_id", data.id)
+      .maybeSingle();
+    return { text: (row?.text as string | undefined) ?? null };
   });
 
 export const kbDeleteEntry = createServerFn({ method: "POST" })
@@ -226,8 +250,10 @@ export const kbImport = createServerFn({ method: "POST" })
     }
 
     const byKey = new Map<string, Record<string, unknown>>();
-    for (const e of entries) {
+    const texts = new Map<string, string>();
+    for (const { source_text, ...e } of entries) {
       const key = kbDedupeKey(book.slug, e.category, e.name);
+      if (source_text) texts.set(key, source_text);
       byKey.set(key, {
         ...e,
         data: e.data ?? {},
@@ -239,10 +265,18 @@ export const kbImport = createServerFn({ method: "POST" })
     }
     const rows = [...byKey.values()];
     for (let i = 0; i < rows.length; i += 200) {
-      const { error } = await db
+      const { data: saved, error } = await db
         .from("kb_entries")
-        .upsert(rows.slice(i, i + 200), { onConflict: "dedupe_key" });
+        .upsert(rows.slice(i, i + 200), { onConflict: "dedupe_key" })
+        .select("id, dedupe_key");
       if (error) throw new Error(error.message);
+      const src = ((saved ?? []) as { id: string; dedupe_key: string }[])
+        .filter((r) => texts.has(r.dedupe_key))
+        .map((r) => ({ entry_id: r.id, text: texts.get(r.dedupe_key)! }));
+      if (src.length) {
+        const { error: se } = await db.from("kb_sources").upsert(src, { onConflict: "entry_id" });
+        if (se) throw new Error(se.message);
+      }
     }
     return { ok: true as const, book: book.title, entries: rows.length, warnings: v.warnings };
   });
