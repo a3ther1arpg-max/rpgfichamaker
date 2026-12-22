@@ -30,3 +30,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Base de conhecimento: texto dos livros e JSON gerados localmente (não publicar)
+kb-data/

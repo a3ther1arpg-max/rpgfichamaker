@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "kb:pages": "node scripts/kb-pages.mjs",
+    "kb:check": "vitest run src/test/kb-files.test.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"

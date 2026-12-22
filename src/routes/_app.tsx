@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  BookMarked,
   BookOpen,
   Crown,
   Dices,
@@ -125,6 +126,15 @@ function Sidebar({
   onTheme: () => void;
 }) {
   const { data: profile } = useProfile();
+  // atalho da base de conhecimento só para o administrador (o banco também protege os dados)
+  const { data: isAdmin } = useQuery({
+    queryKey: ["kb", "is-admin"],
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("is_admin" as never);
+      return !error && data === true;
+    },
+  });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const params = useParams({ strict: false }) as { threadId?: string };
@@ -184,6 +194,16 @@ function Sidebar({
         <Link to="/combates" onClick={onNavigate} className={navItem} activeProps={navActive}>
           <Swords className="size-4" /> Combates
         </Link>
+        {isAdmin && (
+          <Link
+            to="/admin/conhecimento"
+            onClick={onNavigate}
+            className={navItem}
+            activeProps={navActive}
+          >
+            <BookMarked className="size-4" /> Base de conhecimento
+          </Link>
+        )}
       </div>
 
       <ThreadList activeId={params.threadId} onNavigate={onNavigate} />

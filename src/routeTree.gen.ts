@@ -20,6 +20,7 @@ import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiCombatRouteImport } from './routes/api/combat'
 import { Route as FichaTokenRouteImport } from './routes/ficha.$token'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
+import { Route as AppAdminConhecimentoRouteImport } from './routes/_app/admin.conhecimento'
 import { Route as AppCampanhasIndexRouteImport } from './routes/_app/campanhas.index'
 import { Route as AppCampanhasIdRouteImport } from './routes/_app/campanhas.$id'
 import { Route as AppChatIndexRouteImport } from './routes/_app/chat.index'
@@ -88,6 +89,11 @@ const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   id: '/.lovable/oauth/consent',
   path: '/.lovable/oauth/consent',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdminConhecimentoRoute = AppAdminConhecimentoRouteImport.update({
+  id: '/admin/conhecimento',
+  path: '/admin/conhecimento',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppCampanhasIndexRoute = AppCampanhasIndexRouteImport.update({
   id: '/campanhas/',
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/admin/conhecimento': typeof AppAdminConhecimentoRoute
   '/campanhas/$id': typeof AppCampanhasIdRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
@@ -191,6 +198,7 @@ export interface FileRoutesByTo {
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/admin/conhecimento': typeof AppAdminConhecimentoRoute
   '/campanhas/$id': typeof AppCampanhasIdRoute
   '/chat/$threadId': typeof AppChatThreadIdRoute
   '/combates/$id': typeof AppCombatesIdRoute
@@ -218,6 +226,7 @@ export interface FileRoutesById {
   '/api/combat': typeof ApiCombatRoute
   '/ficha/$token': typeof FichaTokenRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
+  '/_app/admin/conhecimento': typeof AppAdminConhecimentoRoute
   '/_app/campanhas/$id': typeof AppCampanhasIdRoute
   '/_app/chat/$threadId': typeof AppChatThreadIdRoute
   '/_app/combates/$id': typeof AppCombatesIdRoute
@@ -245,6 +254,7 @@ export interface FileRouteTypes {
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/admin/conhecimento'
     | '/campanhas/$id'
     | '/chat/$threadId'
     | '/combates/$id'
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/admin/conhecimento'
     | '/campanhas/$id'
     | '/chat/$threadId'
     | '/combates/$id'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
     | '/api/combat'
     | '/ficha/$token'
     | '/.lovable/oauth/consent'
+    | '/_app/admin/conhecimento'
     | '/_app/campanhas/$id'
     | '/_app/chat/$threadId'
     | '/_app/combates/$id'
@@ -403,6 +415,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DotlovableOauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/admin/conhecimento': {
+      id: '/_app/admin/conhecimento'
+      path: '/admin/conhecimento'
+      fullPath: '/admin/conhecimento'
+      preLoaderRoute: typeof AppAdminConhecimentoRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/campanhas/': {
       id: '/_app/campanhas/'
       path: '/campanhas'
@@ -500,6 +519,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppAmeacasRoute: typeof AppAmeacasRoute
   AppBibliotecaRoute: typeof AppBibliotecaRoute
+  AppAdminConhecimentoRoute: typeof AppAdminConhecimentoRoute
   AppCampanhasIdRoute: typeof AppCampanhasIdRoute
   AppChatThreadIdRoute: typeof AppChatThreadIdRoute
   AppCombatesIdRoute: typeof AppCombatesIdRoute
@@ -517,6 +537,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAmeacasRoute: AppAmeacasRoute,
   AppBibliotecaRoute: AppBibliotecaRoute,
+  AppAdminConhecimentoRoute: AppAdminConhecimentoRoute,
   AppCampanhasIdRoute: AppCampanhasIdRoute,
   AppChatThreadIdRoute: AppChatThreadIdRoute,
   AppCombatesIdRoute: AppCombatesIdRoute,
