@@ -738,6 +738,8 @@ export const Route = createFileRoute("/api/combat")({
                   const c = chunk as { type: string; errorText?: string };
                   if (!content) {
                     if (c.type === "error" && canFallback) {
+                      const { isQuotaError, markExhausted } = await import("@/lib/gateway.server");
+                      if (isQuotaError(c.errorText ?? "")) markExhausted(currentLabel);
                       failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
                       console.error(`${currentLabel} falhou (combate):`, c.errorText);
                       return false;
@@ -772,7 +774,8 @@ export const Route = createFileRoute("/api/combat")({
             // Modelos na ordem da tarefa "mestre" (Kimi primeiro: melhor com ferramentas; ver aiCandidates)
             const { aiCandidates } = await import("@/lib/gateway.server");
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const candidates: { label: string; model: any }[] = aiCandidates("mestre");
+            const { withoutExhausted } = await import("@/lib/gateway.server");
+            const candidates: { label: string; model: any }[] = withoutExhausted(aiCandidates("mestre"));
             for (const c of candidates) {
               currentLabel = c.label;
               try {

@@ -97,3 +97,15 @@ describe("item category in the question", () => {
     expect(itemCategoryIn("qual a categoria de um ritual")).toBeNull();
   });
 });
+
+describe("model quota handling", () => {
+  it("recognizes quota errors and skips exhausted models", async () => {
+    const { isQuotaError, markExhausted, withoutExhausted } = await import("@/lib/gateway.server");
+    expect(isQuotaError("You exceeded your current quota, please check your plan")).toBe(true);
+    expect(isQuotaError("429 Too Many Requests")).toBe(true);
+    expect(isQuotaError("Invalid JSON")).toBe(false);
+    markExhausted("Gemini (x)");
+    expect(withoutExhausted([{ label: "Gemini (x)" }, { label: "kimi" }]).map((c) => c.label)).toEqual(["kimi"]);
+    expect(withoutExhausted([{ label: "Gemini (x)" }]).map((c) => c.label)).toEqual(["Gemini (x)"]);
+  });
+});

@@ -343,3 +343,20 @@ export function aiCandidates(
   if (!out.length) throw new Error(NO_AI_KEY_MESSAGE);
   return out;
 }
+
+// ---------- cota esgotada: deixa o modelo de lado por um tempo ----------
+/** Modelos que responderam "cota esgotada" e até quando ficam de fora (por instância do servidor). */
+const exhausted = new Map<string, number>();
+/** Erro de cota/limite de uso ("You exceeded your current quota", 429, RESOURCE_EXHAUSTED). */
+export const isQuotaError = (msg: string) =>
+  /quota|rate.?limit|resource.?exhausted|\b429\b|too many requests/i.test(msg);
+/** Tira o modelo da fila por `minutes` (cota diária do plano gratuito: 30 min por padrão). */
+export function markExhausted(label: string, minutes = 30) {
+  exhausted.set(label, Date.now() + minutes * 60_000);
+}
+/** Os candidatos sem os que estão sem cota (se todos estiverem, devolve todos). */
+export function withoutExhausted<T extends { label: string }>(list: T[]): T[] {
+  const now = Date.now();
+  const ok = list.filter((c) => (exhausted.get(c.label) ?? 0) <= now);
+  return ok.length ? ok : list;
+}

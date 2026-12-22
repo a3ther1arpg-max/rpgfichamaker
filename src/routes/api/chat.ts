@@ -168,6 +168,8 @@ export const Route = createFileRoute("/api/chat")({
             messages: modelMessages,
             // com os registros e trechos já no prompt, poucas voltas bastam (cada volta custa tempo)
             stopWhen: stepCountIs(12),
+            // cota esgotada não volta em segundos: tentar de novo só atrasa a troca de modelo
+            maxRetries: 1,
             // menos criatividade: regras precisam sair iguais ao livro
             temperature: 0.2,
             tools: {
@@ -376,12 +378,17 @@ export const Route = createFileRoute("/api/chat")({
                 for await (const chunk of makeStream(model, ctrl.signal).toUIMessageStream({ onError: describeAiError })) {
                   kick();
                   const c = chunk as { type: string; errorText?: string };
+                  // Falhou (ex.: cota do Gemini esgotada) antes de escrever o texto e sem mexer em
+                  // ficha: passa para o próximo modelo. O texto fica guardado, então nada sai pela metade.
+                  if (c.type === "error" && canFallback && !answer && !sideEffect) {
+                    failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
+                    console.error(`${currentLabel} falhou (chat):`, c.errorText);
+                    const { isQuotaError, markExhausted } = await import("@/lib/gateway.server");
+                    if (isQuotaError(c.errorText ?? "")) markExhausted(currentLabel);
+                    buffer = buffer.filter((x) => (x as { type: string }).type !== "error");
+                    return false;
+                  }
                   if (!content) {
-                    if (c.type === "error" && canFallback) {
-                      failures.push(`${currentLabel}: ${c.errorText ?? "erro desconhecido"}`);
-                      console.error(`${currentLabel} falhou (chat):`, c.errorText);
-                      return false;
-                    }
                     if (c.type === "start" || c.type === "start-step") {
                       pending.push(c);
                       continue;
@@ -449,7 +456,8 @@ export const Route = createFileRoute("/api/chat")({
             // Modelos na ordem da tarefa "regras" (Gemini primeiro; ver aiCandidates)
             const { aiCandidates } = await import("@/lib/gateway.server");
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const candidates: { label: string; model: any }[] = aiCandidates("regras");
+            const { withoutExhausted } = await import("@/lib/gateway.server");
+            const candidates: { label: string; model: any }[] = withoutExhausted(aiCandidates("regras"));
             const attempt = async (): Promise<boolean> => {
             // Corrida (opcional, AI_RACE=on): as duas primeiras começam juntas e a mais rápida responde.
             // Desligada por padrão: nas regras vale mais o modelo certo do que o mais rápido.
