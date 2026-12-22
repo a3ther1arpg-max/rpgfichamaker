@@ -149,15 +149,18 @@ export function ElementMultiSelect({
   value,
   onChange,
   readOnly,
+  options,
 }: {
   value?: Element[] | undefined;
   onChange: (v: Element[]) => void;
   readOnly?: boolean | undefined;
+  /** só estes elementos (ex.: os do ritual) */
+  options?: readonly Element[] | undefined;
 }) {
   const list = value ?? [];
   return (
     <div className="flex flex-wrap gap-1.5">
-      {ELEMENTS.map((el) => {
+      {(options?.length ? options : ELEMENTS).map((el) => {
         const on = list.includes(el);
         const st = ELEMENT_STYLE[el];
         return (

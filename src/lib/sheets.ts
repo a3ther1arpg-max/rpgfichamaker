@@ -26,6 +26,8 @@ export type Named = {
   uses?: { current: number; max: number };
   /** perícias que o poder treina (poder de origem: sempre 2, escolhidas pelo jogador) */
   skills?: string[];
+  /** elementos escolhidos (poderes/rituais "do elemento escolhido") */
+  elements?: Element[];
 };
 /** bonus = total do teste; other = bônus extras (usado na ficha de T20 para recalcular o total). */
 export type Skill = {
@@ -47,6 +49,8 @@ export type Attack = {
   attackBonus?: number;
   /** atributo somado ao dano (ex.: "FOR") */
   damageAttr?: string;
+  /** bônus fixo no dano */
+  damageBonus?: number;
   /** espaços e categoria da arma (contam no inventário se ela não estiver lá) */
   spaces?: number;
   itemCategory?: number;

@@ -382,5 +382,21 @@ export function needsElement(name: string) {
   );
 }
 
+/**
+ * Poder ou ritual em que o jogador escolhe o elemento ("Especialista em Elemento",
+ * "Resistir a Elemento", "do elemento escolhido", rituais de vários elementos).
+ */
+export function asksElement(name: string, text?: string, bookElements?: readonly string[]) {
+  if ((bookElements?.length ?? 0) > 1) return true;
+  return (
+    /(especialista|mestre) em elemento|resistir a elemento|improvisar componentes|antielemento|\(elemento\)/.test(
+      fold(name),
+    ) ||
+    /elemento (a sua )?escolh|escolha (um|o) elemento|(um|o|do|de um) elemento escolhido|de um elemento/.test(
+      fold(text ?? ""),
+    )
+  );
+}
+
 /** Nome sem o "(elemento)" do livro. */
 export const itemDisplayName = (name: string) => name.replace(/\s*\(elemento\)\s*/i, " ").trim();

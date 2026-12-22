@@ -69,6 +69,7 @@ import {
   isConsumable,
   itemDisplayName,
   needsElement,
+  asksElement,
   itemSlots,
   weaponEffect,
 } from "@/lib/ordem/item-mods";
@@ -78,6 +79,7 @@ import {
   ATTR_NAMES,
   MOD_TARGETS,
   type AbilityTag,
+  type Element,
   type ModTarget,
 } from "@/lib/ordem/types";
 
@@ -1023,7 +1025,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     const { w, mult } = critInfo(a);
     const base = firstDamage(a.damage);
     const attrDmg = a.damageAttr ? (eff.attributes[a.damageAttr] ?? 0) : 0;
-    const flat = eff.get("damage") + w.damage + attrDmg;
+    const flat = eff.get("damage") + w.damage + attrDmg + (a.damageBonus ?? 0);
     const dice = /^(\d+)d(\d+)(.*)$/.exec(base);
     let expr = dice ? `${Number(dice[1]) + (w.extraDie ? 1 : 0)}d${dice[2]}${dice[3]}` : base;
     // dados extras de maldições: os que não multiplicam entram depois
@@ -1036,8 +1038,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
         ? rollDamageExpr(`${fixedExtra.join("+") || "0"}${flatStr}`, 1)
         : null;
     const total = main.total + (rest?.total ?? 0);
-    const attrTxt = attrDmg ? ` (${a.damageAttr} ${signed(attrDmg)})` : "";
-    const detail = `${expr}${crit ? ` ×${mult}` : ""} → [${main.dice.join(", ")}]${rest && rest.total ? ` + ${rest.total}${attrTxt}` : ""}`;
+    const attrTxt = [
+      attrDmg ? `${a.damageAttr} ${signed(attrDmg)}` : "",
+      a.damageBonus ? `bônus ${signed(a.damageBonus)}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const detail = `${expr}${crit ? ` ×${mult}` : ""} → [${main.dice.join(", ")}]${rest && rest.total ? ` + ${rest.total}${attrTxt ? ` (${attrTxt})` : ""}` : ""}`;
     return { total, detail, mult };
   }
 
@@ -1875,7 +1882,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   icon={<Swords className="size-3.5 shrink-0 text-muted-foreground" />}
                   chips={[
                     attackSummary(a),
-                    a.damage && `${a.damage}${a.damageAttr ? ` + ${a.damageAttr}` : ""}`,
+                    a.damage &&
+                      `${a.damage}${a.damageAttr ? ` + ${a.damageAttr}` : ""}${a.damageBonus ? ` ${signed(a.damageBonus)}` : ""}`,
                     a.critical && `Crít. ${a.critical}`,
                     a.range,
                     ...weaponUps(a).map((u) => u.name),
@@ -1954,6 +1962,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         value={a.damage}
                         onChange={(v) => patchItem("attacks", i, { damage: v })}
                       />
+                      <TextField
+                        l="Bônus no dano"
+                        type="number"
+                        value={a.damageBonus}
+                        onChange={(v) =>
+                          patchItem("attacks", i, {
+                            damageBonus: v === "" || Number(v) === 0 ? undefined : Number(v),
+                          })
+                        }
+                      />
                       <SelectField
                         l="Atributo no dano"
                         value={a.damageAttr ?? ""}
@@ -1978,27 +1996,6 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         l="Alcance"
                         value={a.range}
                         onChange={(v) => patchItem("attacks", i, { range: v })}
-                      />
-                      <TextField
-                        l="Espaços no inventário"
-                        type="number"
-                        value={a.spaces}
-                        onChange={(v) =>
-                          patchItem("attacks", i, { spaces: v === "" ? undefined : Number(v) })
-                        }
-                      />
-                      <SelectField
-                        l="Categoria"
-                        value={String(a.itemCategory ?? "")}
-                        options={[
-                          { v: "", l: "Do livro / 0" },
-                          ...CATEGORY_LABEL.map((c, n) => ({ v: String(n), l: c })),
-                        ]}
-                        onChange={(v) =>
-                          patchItem("attacks", i, {
-                            itemCategory: v === "" ? undefined : Number(v),
-                          })
-                        }
                       />
                       <label className="col-span-2 flex items-center gap-2 text-xs text-foreground">
                         <input
@@ -2115,9 +2112,13 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                         <ExpandCard
                           key={i}
                           title={a.name}
-                          style={elementCardStyle(a.element)}
+                          style={elementCardStyle(
+                            a.elements?.length === 1 ? a.elements[0] : a.element,
+                          )}
                           icon={
-                            a.element ? (
+                            a.elements?.length ? (
+                              <ElementIcons list={a.elements} />
+                            ) : a.element ? (
                               <ElementIcon element={a.element} className="size-3.5 shrink-0" />
                             ) : undefined
                           }
@@ -2218,6 +2219,15 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                                   </span>
                                 )}
                               </div>
+                            )}
+                            {asksElement(a.name, a.description) && (
+                              <ElementPick
+                                value={a.elements}
+                                readOnly={!!readOnly}
+                                onChange={(v) =>
+                                  patchItem("abilities", i, { elements: v.length ? v : undefined })
+                                }
+                              />
                             )}
                             <Prose text={a.description} />
                             <ModChips mods={a.mods} dim={a.active === false || !automation} />
@@ -2328,14 +2338,23 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                 ) : null,
               )}
               {listOf("rituals").map((r: Ritual, i) => {
-                const el = asElement(r.element);
+                const bookEls = RITUALS.find((b) => fold(b.name) === fold(r.name))?.elements as
+                  Element[] | undefined;
+                const askEl = asksElement(r.name, r.description, bookEls);
+                const el = asElement(r.elements?.length === 1 ? r.elements[0] : r.element);
                 const base = ritualBaseCost(r);
                 return matches(r.name) ? (
                   <ExpandCard
                     key={i}
                     title={r.name}
-                    style={elementCardStyle(r.element)}
-                    icon={<ElementIcon element={el} className="size-4 shrink-0" />}
+                    style={elementCardStyle(el)}
+                    icon={
+                      r.elements && r.elements.length > 1 ? (
+                        <ElementIcons list={r.elements} />
+                      ) : (
+                        <ElementIcon element={el} className="size-4 shrink-0" />
+                      )
+                    }
                     chips={[
                       r.circle ? `${r.circle}º` : undefined,
                       r.execution,
@@ -2582,6 +2601,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                             </div>
                           ))}
                       </div>
+                      {askEl && (
+                        <ElementPick
+                          value={r.elements}
+                          options={bookEls && bookEls.length > 1 ? bookEls : undefined}
+                          readOnly={!!readOnly}
+                          onChange={(v) =>
+                            patchItem("rituals", i, { elements: v.length ? v : undefined })
+                          }
+                        />
+                      )}
                       <Prose text={r.description} />
                       {r.condition && (
                         <p className="text-xs text-foreground/75">
@@ -3145,6 +3174,49 @@ function DamageResist({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Símbolos dos elementos escolhidos, ao lado do nome. */
+function ElementIcons({ list }: { list: Element[] }) {
+  return (
+    <span className="flex shrink-0 items-center gap-0.5">
+      {list.map((el) => (
+        <ElementIcon key={el} element={el} className="size-3.5" />
+      ))}
+    </span>
+  );
+}
+
+/** Escolha de elementos de um poder/ritual ("do elemento escolhido"). */
+function ElementPick({
+  value,
+  options,
+  readOnly,
+  onChange,
+}: {
+  value?: Element[] | undefined;
+  options?: readonly Element[] | undefined;
+  readOnly: boolean;
+  onChange: (v: Element[]) => void;
+}) {
+  return (
+    <div>
+      <div className={label}>
+        Elemento escolhido{" "}
+        {!value?.length && (
+          <span className="normal-case tracking-normal text-primary">— escolha</span>
+        )}
+      </div>
+      <div className="mt-1">
+        <ElementMultiSelect
+          value={value}
+          options={options}
+          readOnly={readOnly}
+          onChange={onChange}
+        />
+      </div>
     </div>
   );
 }
