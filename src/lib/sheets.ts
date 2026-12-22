@@ -130,6 +130,8 @@ export type Sheet = {
   san?: { current: number; max: number } | undefined; // Ordem
   pm?: { current: number; max: number } | undefined; // T20
   defense: number;
+  /** livros da base ligados nesta ficha (slugs; o livro base está sempre ligado) */
+  books?: string[] | undefined;
   /** ajuste manual do Bloqueio (soma à Fortitude) */
   blockBonus?: number | undefined;
   /** resistências a dano (RD) com o tipo escrito: { value: 5, type: "Balístico" } */
@@ -341,6 +343,9 @@ export function normalizeSheet(raw: unknown): Sheet {
     san: system === "ordem" ? pool(o["san"]) : undefined,
     pm: system !== "ordem" ? pool(o["pm"]) : undefined,
     defense: num(o["defense"], 10),
+    books: Array.isArray(o["books"])
+      ? (o["books"] as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 30)
+      : undefined,
     damageResist: Array.isArray(o["damageResist"])
       ? (o["damageResist"] as unknown[])
           .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")

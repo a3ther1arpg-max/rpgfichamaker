@@ -1,6 +1,6 @@
 // Peças da ficha de Ordem: ícones de elemento, editor de automações e o seletor do compêndio.
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Portal } from "@/components/Portal";
 import {
   BookOpen,
@@ -420,8 +420,11 @@ export function CompendiumPicker({
   onClose,
   owned,
   initialGroup,
+  header,
 }: {
   initialGroup?: string | undefined;
+  /** controles extras no topo (ex.: livros ligados) */
+  header?: ReactNode;
   title: string;
   entries: PickerEntry[];
   groups: string[];
@@ -483,6 +486,7 @@ export function CompendiumPicker({
             </button>
           </div>
           <div className="space-y-3 border-b border-border px-5 py-3">
+            {header}
             <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 focus-within:border-primary/60">
               <Search className="size-4 text-muted-foreground" />
               <input

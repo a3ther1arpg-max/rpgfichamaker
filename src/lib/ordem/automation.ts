@@ -202,8 +202,28 @@ function has(list: Named[], name: string) {
  * Poderes que a ficha deveria ter pela classe, trilha e origem no NEX atual.
  * Só adiciona (nunca apaga o que o jogador escreveu). Retorna o patch ou null se nada mudou.
  */
-export function syncProgression(s: Sheet): Partial<Sheet> | null {
+/** Trilhas e origens a mais (dos livros ligados na ficha), no mesmo formato das do livro base. */
+export type ExtraProgression = {
+  trails?: {
+    name: string;
+    className: string;
+    powers: { name: string; nex: number; summary: string }[];
+  }[];
+  origins?: { name: string; skills: string[]; power: { name: string; summary: string } }[];
+};
+
+export function syncProgression(s: Sheet, extra: ExtraProgression = {}): Partial<Sheet> | null {
   if (s.system !== "ordem" || s.automation === false) return null;
+  const allTrails: {
+    name: string;
+    className: string;
+    powers: { name: string; nex: number; summary: string; mods?: Modifier[] }[];
+  }[] = [...TRAILS, ...(extra.trails ?? [])];
+  const allOrigins: {
+    name: string;
+    skills: string[];
+    power: { name: string; summary: string; mods?: Modifier[] };
+  }[] = [...ORIGINS, ...(extra.origins ?? [])];
   let abilities = [...s.abilities];
   let skills = s.skills;
   const nex = s.level;
@@ -223,12 +243,12 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
         });
     }
   }
-  const trail = TRAILS.find((t) => fold(t.name) === fold(s.trail ?? ""));
+  const trail = allTrails.find((t) => fold(t.name) === fold(s.trail ?? ""));
   if (trail) {
     // Trocou de trilha: sai o que era de outra trilha do livro
     const mine = new Set(trail.powers.map((p) => fold(p.name)));
     const others = new Set(
-      TRAILS.filter((t) => t !== trail).flatMap((t) => t.powers.map((p) => fold(p.name))),
+      allTrails.filter((t) => t !== trail).flatMap((t) => t.powers.map((p) => fold(p.name))),
     );
     abilities = abilities.filter(
       (a) =>
@@ -250,10 +270,10 @@ export function syncProgression(s: Sheet): Partial<Sheet> | null {
       }
     }
   }
-  const origin = ORIGINS.find((o) => fold(o.name) === fold(s.origin ?? ""));
+  const origin = allOrigins.find((o) => fold(o.name) === fold(s.origin ?? ""));
   if (origin) {
     // Trocou de origem: o poder da origem antiga sai (e as perícias que ele treinou voltam)
-    const others = new Set(ORIGINS.filter((o) => o !== origin).map((o) => fold(o.power.name)));
+    const others = new Set(allOrigins.filter((o) => o !== origin).map((o) => fold(o.power.name)));
     abilities = abilities.filter((a) => {
       if (fold(a.name) === fold(origin.power.name)) return true;
       const stale =

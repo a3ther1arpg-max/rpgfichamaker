@@ -3,6 +3,16 @@
 // Automações: poderes e itens em uso somam bônus (Defesa, DT, acerto, perícias...) sem mexer nos valores digitados.
 
 import { useMemo, useState, type CSSProperties } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { kbCatalog, listKbBooks } from "@/lib/kb-catalog.functions";
+import {
+  bookShort,
+  catalogOrigins,
+  catalogTrails,
+  type KbBookInfo,
+  type KbCatalogEntry,
+} from "@/lib/kb/catalog";
 import {
   AlertTriangle,
   Backpack,
@@ -765,6 +775,37 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const [picker, setPicker] = useState<Picker>(null);
   const [grimoireAt, setGrimoireAt] = useState<number | null>(null);
   const [newIndex, setNewIndex] = useState<{ key: string; i: number } | null>(null);
+  // ---- livros ligados (suplementos da base de conhecimento) ----
+  const listBooks = useServerFn(listKbBooks);
+  const getCatalog = useServerFn(kbCatalog);
+  const enabledBooks = useMemo(() => [...(s.books ?? [])].sort(), [s.books]);
+  const { data: kbBooksData } = useQuery({
+    queryKey: ["kb", "books"],
+    queryFn: () => listBooks(),
+    staleTime: 10 * 60_000,
+    retry: false,
+    enabled: !readOnly,
+  });
+  const kbBooks: KbBookInfo[] = kbBooksData?.books ?? [];
+  const { data: catalogData } = useQuery({
+    queryKey: ["kb", "catalog", enabledBooks.join(",")],
+    queryFn: () => getCatalog({ data: { books: enabledBooks } }),
+    enabled: enabledBooks.length > 0 && !readOnly,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  const kbEntries: KbCatalogEntry[] = useMemo(() => catalogData?.entries ?? [], [catalogData]);
+  const kbById = useMemo(() => new Map(kbEntries.map((e) => [e.id, e])), [kbEntries]);
+  const kbExtra = useMemo(
+    () => ({ trails: catalogTrails(kbEntries), origins: catalogOrigins(kbEntries) }),
+    [kbEntries],
+  );
+  const toggleBook = (slug: string) =>
+    set({
+      books: enabledBooks.includes(slug)
+        ? enabledBooks.filter((b) => b !== slug)
+        : [...enabledBooks, slug],
+    });
   const eff = useMemo(() => computeEffective(s), [s]);
   const d = useMemo(() => derivedStats({ ...s, attributes: eff.attributes }), [s, eff]);
   /** valores das regras com os atributos digitados (sem bônus de itens), para PV/PE/SAN */
@@ -803,7 +844,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   /** Atualiza e, com automação ligada, completa poderes de classe/trilha/origem do NEX atual. */
   function upd(patch: Partial<Sheet>) {
     const merged = { ...s, ...patch };
-    const sync = syncProgression(merged);
+    const sync = syncProgression(merged, kbExtra);
     const out: Partial<Sheet> = sync ? { ...patch, ...sync } : { ...patch };
     // PV, PE e SAN acompanham classe, NEX, Vigor e Presença (personagens, com automação ligada)
     if (automation && s.kind === "character") {
@@ -1258,7 +1299,216 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     [],
   );
 
+  // ---- conteúdo dos livros ligados nos seletores (o que já está no livro base fica de fora) ----
+  const kbClassOf = (e: KbCatalogEntry) => {
+    const c = typeof e.data["class"] === "string" ? (e.data["class"] as string) : "";
+    return (
+      OP_CLASS_NAMES.find((n) => fold(n) === fold(c)) ??
+      OP_CLASS_NAMES.find((n) => fold(`${e.subcategory ?? ""}`).includes(fold(n)))
+    );
+  };
+  const kbChips = (e: KbCatalogEntry, ...more: (string | null | undefined)[]) => [
+    bookShort(e.bookTitle),
+    ...more.map((x) => x ?? undefined),
+  ];
+  const kbSummary = (e: KbCatalogEntry) => e.text.replace(/\s+/g, " ").slice(0, 320);
+  const kbPowerEntries: PickerEntry[] = useMemo(() => {
+    const base = new Set(powerEntries.map((e) => fold(e.name)));
+    const out: PickerEntry[] = [];
+    for (const e of kbEntries) {
+      const trail = typeof e.data["trail"] === "string" ? (e.data["trail"] as string) : null;
+      const cls = kbClassOf(e);
+      if (e.category === "origem") {
+        const o = kbExtra.origins.find((x) => x.name === e.name);
+        if (!o || base.has(fold(o.power.name))) continue;
+        out.push({
+          key: `kb:${e.id}`,
+          name: o.power.name,
+          group: "Origens",
+          subtitle: `Origem: ${o.name}${o.skills.length ? ` · perícias: ${o.skills.join(" e ")}` : ""}`,
+          summary: o.power.summary.slice(0, 320),
+          chips: kbChips(e),
+        });
+        continue;
+      }
+      if (!["poder", "habilidade"].includes(e.category) || base.has(fold(e.name))) continue;
+      const paranormal = e.data["paranormal"] === true || /paranormal/i.test(e.subcategory ?? "");
+      const group = trail
+        ? (cls ?? "Gerais")
+        : paranormal
+          ? "Poderes paranormais"
+          : (cls ?? "Gerais");
+      out.push({
+        key: `kb:${e.id}`,
+        name: e.name,
+        group,
+        sub: trail
+          ? `Trilha: ${trail}`
+          : group === cls
+            ? e.category === "habilidade"
+              ? "Habilidades de classe"
+              : "Poderes de classe"
+            : undefined,
+        subtitle: trail
+          ? `${trail} · ${e.requirements ?? ""}`
+          : e.requirements
+            ? `Pré-requisito: ${e.requirements}`
+            : undefined,
+        summary: kbSummary(e),
+        chips: kbChips(e, e.cost),
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbEntries, kbExtra, powerEntries]);
+  const kbRitualEntries: PickerEntry[] = useMemo(() => {
+    const base = new Set(RITUALS.map((r) => fold(r.name)));
+    return kbEntries
+      .filter((e) => e.category === "ritual" && !base.has(fold(e.name)))
+      .map((e) => ({
+        key: `kb:${e.id}`,
+        name: e.name,
+        group: e.circle ? `${e.circle}º círculo` : "Outros",
+        subtitle: [e.element, e.execution, e.range, e.duration].filter(Boolean).join(" · "),
+        summary: kbSummary(e),
+        element: asElement(e.element?.split(" / ")[0]),
+        chips: kbChips(e, e.circle ? `${RITUAL_COST[e.circle]} PE` : null, e.damage),
+      }));
+  }, [kbEntries]);
+  const KB_ITEM_GROUP: Record<string, string> = {
+    arma: "Armas",
+    municao: "Munições",
+    protecao: "Proteções",
+    maldicao: "Amaldiçoados",
+    item_paranormal: "Amaldiçoados",
+    item: "Gerais",
+    acessorio: "Gerais",
+  };
+  const kbItemEntries: PickerEntry[] = useMemo(() => {
+    const base = new Set(ITEMS.map((i) => fold(i.name)));
+    return kbEntries
+      .filter((e) => KB_ITEM_GROUP[e.category] && !base.has(fold(e.name)))
+      .map((e) => ({
+        key: `kb:${e.id}`,
+        name: e.name,
+        group: KB_ITEM_GROUP[e.category]!,
+        subtitle: [
+          e.subcategory,
+          e.itemCategory != null ? `Categoria ${CATEGORY_LABEL[e.itemCategory]}` : null,
+          e.spaces != null ? `${e.spaces} esp.` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        summary: e.damage
+          ? `Dano ${e.damage}${e.critical ? ` · Crítico ${e.critical}` : ""}${e.range ? ` · Alcance ${e.range}` : ""} — ${kbSummary(e)}`
+          : kbSummary(e),
+        element: asElement(e.element?.split(" / ")[0]),
+        chips: kbChips(e),
+      }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kbEntries]);
+
+  /** Escolheu algo de um livro ligado. */
+  function pickKb(e: KbCatalogEntry) {
+    const source = `${e.bookTitle}${e.page != null ? `, p. ${e.page}` : ""}`;
+    if (e.category === "origem") {
+      upd({ origin: e.name });
+      return;
+    }
+    if (e.category === "poder" || e.category === "habilidade") {
+      if (ownedPowers.has(fold(e.name))) return;
+      const trail = typeof e.data["trail"] === "string" ? (e.data["trail"] as string) : null;
+      const paranormal = e.data["paranormal"] === true || /paranormal/i.test(e.subcategory ?? "");
+      const tag: AbilityTag = trail
+        ? "Trilha"
+        : paranormal
+          ? "Paranormal"
+          : kbClassOf(e)
+            ? "Classe"
+            : "Geral";
+      upd({
+        ...(trail && !s.trail ? { trail } : {}),
+        abilities: [
+          ...s.abilities,
+          {
+            name: e.name,
+            description: e.text,
+            tag,
+            source: trail ? `Trilha: ${trail}` : source,
+            ...(e.cost ? { cost: e.cost } : {}),
+            ...(asElement(e.element ?? undefined)
+              ? { element: asElement(e.element ?? undefined)! }
+              : {}),
+          },
+        ],
+      });
+      return;
+    }
+    if (e.category === "ritual") {
+      if (ownedRituals.has(fold(e.name))) return;
+      const ritual: Ritual = {
+        name: e.name,
+        description: e.text,
+        ...(e.circle ? { circle: e.circle, cost: `${RITUAL_COST[e.circle]} PE` } : {}),
+        ...(e.element ? { element: e.element.split(" / ")[0]! } : {}),
+        ...(e.execution ? { execution: e.execution } : {}),
+        ...(e.range ? { range: e.range } : {}),
+        ...(e.target ? { target: e.target } : {}),
+        ...(e.duration ? { duration: e.duration } : {}),
+        ...(e.resistance ? { resistance: e.resistance } : {}),
+        ...(e.damage ? { damage: e.damage } : {}),
+      };
+      set({ rituals: [...s.rituals, ritual] });
+      return;
+    }
+    const kind =
+      e.category === "arma"
+        ? "Arma"
+        : e.category === "protecao"
+          ? "Proteção"
+          : e.category === "municao"
+            ? "Munição"
+            : e.category === "maldicao" || e.category === "item_paranormal"
+              ? "Item Amaldiçoado"
+              : "Geral";
+    const item: Item = {
+      name: e.name,
+      quantity: 1,
+      ...(e.spaces != null ? { weight: e.spaces } : {}),
+      ...(e.itemCategory != null ? { itemCategory: e.itemCategory } : {}),
+      category: kind,
+      notes: `${e.text}\n\n(${source})`,
+      ...(asElement(e.element?.split(" / ")[0])
+        ? { element: asElement(e.element?.split(" / ")[0])! }
+        : {}),
+    };
+    if (isConsumable(item)) item.consumable = true;
+    const patch: Partial<Sheet> = { inventory: [...s.inventory, item] };
+    if (e.category === "arma" && e.damage) {
+      const ranged = !!e.range && e.range !== "—";
+      patch.attacks = [
+        ...s.attacks,
+        {
+          name: e.name,
+          test: ranged ? "Pontaria" : "Luta",
+          damage: e.damage
+            .split(/[;,]/)[0]!
+            .replace(/\s+[a-zà-ú]+$/i, "")
+            .trim(),
+          critical: e.critical ?? "",
+          ...(ranged ? { range: e.range! } : {}),
+        },
+      ];
+    }
+    set(patch);
+  }
+
   function pickPower(key: string) {
+    if (key.startsWith("kb:")) {
+      const e = kbById.get(key.slice(3));
+      if (e) pickKb(e);
+      return;
+    }
     if (key.startsWith("f:")) {
       const [, cls, j] = key.split(":");
       const f = CLASS_FEATURES[cls!]?.[Number(j)];
@@ -1294,12 +1544,22 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
     });
   }
   function pickRitual(key: string) {
+    if (key.startsWith("kb:")) {
+      const e = kbById.get(key.slice(3));
+      if (e) pickKb(e);
+      return;
+    }
     const r = RITUALS[Number(key)]!;
     if (ownedRituals.has(fold(r.name))) return;
     const ritual = ritualFromBook(r);
     set({ rituals: [...s.rituals, ritual] });
   }
   function pickItem(key: string) {
+    if (key.startsWith("kb:")) {
+      const e = kbById.get(key.slice(3));
+      if (e) pickKb(e);
+      return;
+    }
     const it = ITEMS[Number(key)]!;
     const item: Item = {
       name: it.name,
@@ -1357,7 +1617,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   const classKey = Object.keys(CLASS_FEATURES).find((c) =>
     fold(s.className ?? "").includes(fold(c)),
   );
-  const trailOptions = TRAILS.filter((t) => !classKey || t.className === classKey);
+  const trailOptions = [
+    ...TRAILS,
+    ...kbExtra.trails.filter((t) => !TRAILS.some((b) => fold(b.name) === fold(t.name))),
+  ].filter((t) => !classKey || !t.className || t.className === classKey);
+  const originNames = [
+    ...ORIGINS.map((o) => o.name),
+    ...kbExtra.origins
+      .map((o) => o.name)
+      .filter((n) => !ORIGINS.some((o) => fold(o.name) === fold(n))),
+  ];
 
   // Habilidades agrupadas pela tag (ordem do C.R.I.S.)
   const abilityGroups = useMemo(() => {
@@ -1378,8 +1647,8 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(300px,1fr)_minmax(340px,1.05fr)_minmax(340px,1.25fr)]">
       <datalist id="op-origins">
-        {ORIGINS.map((o) => (
-          <option key={o.name} value={o.name} />
+        {originNames.map((n) => (
+          <option key={n} value={n} />
         ))}
       </datalist>
       <datalist id="op-classes">
@@ -1428,7 +1697,7 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
             </div>
             <ComboField
               l="Origem"
-              options={ORIGINS.map((o) => o.name)}
+              options={originNames}
               value={s.origin}
               onChange={(v) => upd({ origin: v })}
             />
@@ -2089,7 +2358,10 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
                   </button>
                 </div>
               )}
-              <div className="mb-1 rounded-xl border border-border bg-black/30 px-4 py-2.5">
+              <div className="mb-1 space-y-2.5 rounded-xl border border-border bg-black/30 px-4 py-2.5">
+                {!readOnly && (
+                  <BooksToggle books={kbBooks} enabled={enabledBooks} onToggle={toggleBook} />
+                )}
                 <ComboField
                   l="Trilha"
                   options={trailOptions.map((t) => t.name)}
@@ -3064,13 +3336,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
 
       {picker === "poderes" && (
         <CompendiumPicker
-          title="Poderes — regras básicas"
-          entries={powerEntries}
+          title={enabledBooks.length ? "Poderes — livros ligados" : "Poderes — regras básicas"}
+          header={<BooksToggle books={kbBooks} enabled={enabledBooks} onToggle={toggleBook} />}
+          entries={[...powerEntries, ...kbPowerEntries]}
           groups={[
             ...OP_CLASS_NAMES,
             "Origens",
             "Poderes paranormais",
-            ...(powerEntries.some((e) => e.group === "Gerais") ? ["Gerais"] : []),
+            ...([...powerEntries, ...kbPowerEntries].some((e) => e.group === "Gerais")
+              ? ["Gerais"]
+              : []),
           ]}
           initialGroup={OP_CLASS_NAMES.find((c) => fold(s.className ?? "").includes(fold(c)))}
           owned={ownedPowers}
@@ -3080,9 +3355,16 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       )}
       {picker === "rituais" && (
         <CompendiumPicker
-          title="Rituais — regras básicas"
-          entries={ritualEntries}
-          groups={["1º círculo", "2º círculo", "3º círculo", "4º círculo"]}
+          title={enabledBooks.length ? "Rituais — livros ligados" : "Rituais — regras básicas"}
+          header={<BooksToggle books={kbBooks} enabled={enabledBooks} onToggle={toggleBook} />}
+          entries={[...ritualEntries, ...kbRitualEntries]}
+          groups={[
+            "1º círculo",
+            "2º círculo",
+            "3º círculo",
+            "4º círculo",
+            ...(kbRitualEntries.some((e) => e.group === "Outros") ? ["Outros"] : []),
+          ]}
           owned={ownedRituals}
           onPick={pickRitual}
           onClose={() => setPicker(null)}
@@ -3090,14 +3372,57 @@ export function OrdemSheet({ s, set, readOnly }: Props) {
       )}
       {picker === "itens" && (
         <CompendiumPicker
-          title="Equipamento — regras básicas"
-          entries={itemEntries}
+          title={
+            enabledBooks.length ? "Equipamento — livros ligados" : "Equipamento — regras básicas"
+          }
+          header={<BooksToggle books={kbBooks} enabled={enabledBooks} onToggle={toggleBook} />}
+          entries={[...itemEntries, ...kbItemEntries]}
           groups={["Armas", "Munições", "Proteções", "Gerais", "Amaldiçoados"]}
           owned={ownedItems}
           onPick={pickItem}
           onClose={() => setPicker(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** Livros ligados na ficha: o livro base está sempre ligado; os outros aparecem ao marcar. */
+function BooksToggle({
+  books,
+  enabled,
+  onToggle,
+}: {
+  books: KbBookInfo[];
+  enabled: string[];
+  onToggle: (slug: string) => void;
+}) {
+  if (books.length === 0) return null;
+  return (
+    <div>
+      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        Livros ligados nesta ficha
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <span className="rounded-full border border-primary/50 bg-primary/15 px-2.5 py-1 text-[11px] font-medium text-foreground">
+          Livro base
+        </span>
+        {books.map((b) => {
+          const on = enabled.includes(b.slug);
+          return (
+            <button
+              key={b.slug}
+              type="button"
+              onClick={() => onToggle(b.slug)}
+              title={on ? `Desligar ${b.title}` : `Ligar ${b.title}`}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${on ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+            >
+              {on ? "✓ " : ""}
+              {bookShort(b.title)}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
