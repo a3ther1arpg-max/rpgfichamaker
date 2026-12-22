@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Portal } from "@/components/Portal";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -117,7 +117,7 @@ function AdminPanel() {
             onClick={() => setImporting(true)}
             className="flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm text-foreground hover:border-primary"
           >
-            <FileUp className="size-4 text-primary" /> Importar JSON
+            <FileUp className="size-4 text-primary" /> Importar arquivos
           </button>
           <button
             type="button"
@@ -605,89 +605,137 @@ function EntryEditor({
   );
 }
 
+type ImportFile = {
+  name: string;
+  raw: unknown;
+  check: ReturnType<typeof validateKbFile>;
+  status: "pronto" | "importando" | "feito" | "erro";
+  message?: string;
+};
+
+/** Importa vários arquivos da base de uma vez (um livro por arquivo), em sequência. */
 function ImportDialog({ onClose }: { onClose: (changed: boolean) => void }) {
   const run = useServerFn(kbImport);
-  const [raw, setRaw] = useState<unknown>(null);
-  const [name, setName] = useState("");
+  const [files, setFiles] = useState<ImportFile[]>([]);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const check = useMemo(() => (raw ? validateKbFile(raw) : null), [raw]);
+  const [changed, setChanged] = useState(false);
+  const put = (i: number, patch: Partial<ImportFile>) =>
+    setFiles((list) => list.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const valid = files.filter((f) => f.check.ok && f.status !== "feito");
+
+  async function importAll() {
+    setBusy(true);
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i]!;
+      if (!f.check.ok || f.status === "feito") continue;
+      put(i, { status: "importando" });
+      try {
+        const r = await run({ data: { file: f.raw } });
+        if (r.ok) {
+          setChanged(true);
+          put(i, {
+            status: "feito",
+            message: `${r.entries} registros${r.removed ? `, ${r.removed} antigos removidos` : ""}`,
+          });
+        } else put(i, { status: "erro", message: r.errors.join("; ") });
+      } catch (x) {
+        put(i, { status: "erro", message: x instanceof Error ? x.message : String(x) });
+      }
+    }
+    setBusy(false);
+  }
 
   return (
-    <Modal title="Importar arquivo da base" onClose={() => onClose(!!result)}>
+    <Modal title="Importar arquivos da base" onClose={() => onClose(changed)}>
       <p className="mb-3 text-sm text-muted-foreground">
-        Arquivo JSON no formato <code>fichamaker-kb/1</code>. Importar o mesmo livro de novo
-        substitui os registros dele (os antigos ficam no histórico).
+        Escolha um ou vários arquivos JSON (<code>fichamaker-kb/1</code>), um por livro. Importar um
+        livro de novo substitui os registros dele (os antigos ficam no histórico).
       </p>
       <input
         type="file"
+        multiple
         accept="application/json,.json"
+        disabled={busy}
         className="text-sm text-foreground"
         onChange={async (e) => {
-          const f = e.target.files?.[0];
-          setResult(null);
-          if (!f) return;
-          setName(f.name);
-          try {
-            setRaw(JSON.parse(await f.text()));
-          } catch {
-            setRaw({ invalid: true });
-          }
+          const list = [...(e.target.files ?? [])];
+          const read = await Promise.all(
+            list.map(async (f) => {
+              let raw: unknown;
+              try {
+                raw = JSON.parse(await f.text());
+              } catch {
+                raw = { invalid: true };
+              }
+              return { name: f.name, raw, check: validateKbFile(raw), status: "pronto" as const };
+            }),
+          );
+          setFiles(read);
         }}
       />
-      {check && !check.ok && (
-        <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-foreground">
-          <b>{name}</b> tem erros:
-          <ul className="mt-1 list-disc pl-5">
-            {check.errors.map((x, i) => (
-              <li key={i}>{x}</li>
-            ))}
-          </ul>
-        </div>
+      {files.length > 0 && (
+        <ul className="mt-3 space-y-2 text-sm">
+          {files.map((f, i) => (
+            <li key={f.name} className="rounded-lg border border-border bg-black/20 p-2">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
+                  {f.check.ok ? f.check.file.book.title : f.name}
+                  {f.check.ok && (
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      {f.check.file.entries.length} registros
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`text-xs ${f.status === "feito" ? "text-primary" : f.status === "erro" || !f.check.ok ? "text-destructive" : "text-muted-foreground"}`}
+                >
+                  {!f.check.ok
+                    ? "com erros"
+                    : f.status === "importando"
+                      ? "importando..."
+                      : f.status === "feito"
+                        ? `importado (${f.message})`
+                        : f.status === "erro"
+                          ? "falhou"
+                          : "pronto"}
+                </span>
+              </div>
+              {!f.check.ok && (
+                <ul className="mt-1 list-disc pl-5 text-xs text-foreground/80">
+                  {f.check.errors.slice(0, 5).map((x, k) => (
+                    <li key={k}>{x}</li>
+                  ))}
+                </ul>
+              )}
+              {f.status === "erro" && <p className="mt-1 text-xs text-destructive">{f.message}</p>}
+              {f.check.ok && f.check.warnings.length > 0 && (
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer text-amber-200/90">
+                    {f.check.warnings.length} avisos
+                  </summary>
+                  <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-5 text-foreground/80">
+                    {f.check.warnings.map((x, k) => (
+                      <li key={k}>{x}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-      {check?.ok && (
-        <div className="mt-3 space-y-2 text-sm text-foreground">
-          <p>
-            <b>{check.file.book.title}</b> — {check.file.entries.length} registros,{" "}
-            {check.file.sections.length} seções.
-          </p>
-          {check.warnings.length > 0 && (
-            <details className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2 text-xs">
-              <summary className="cursor-pointer text-amber-200/90">
-                {check.warnings.length} avisos
-              </summary>
-              <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
-                {check.warnings.map((x, i) => (
-                  <li key={i}>{x}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                const r = await run({ data: { file: raw } });
-                setResult(
-                  r.ok
-                    ? `Importado: ${r.entries} registros de ${r.book}${r.removed ? ` (${r.removed} antigos removidos)` : ""}.`
-                    : `Erros: ${r.errors.join("; ")}`,
-                );
-              } catch (x) {
-                setResult(x instanceof Error ? x.message : String(x));
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50"
-          >
-            {busy ? "Importando..." : "Importar"}
-          </button>
-        </div>
+      {files.length > 0 && (
+        <button
+          type="button"
+          disabled={busy || valid.length === 0}
+          onClick={importAll}
+          className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {busy
+            ? "Importando..."
+            : `Importar ${valid.length} arquivo${valid.length === 1 ? "" : "s"}`}
+        </button>
       )}
-      {result && <p className="mt-3 text-sm text-primary">{result}</p>}
     </Modal>
   );
 }
