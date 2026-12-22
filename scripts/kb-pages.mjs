@@ -35,6 +35,13 @@ for (const f of readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".pdf"))
     maxBuffer: 512 * 1024 * 1024,
   }).toString("utf8");
   const pages = text.split("\f");
+  // ordem do arquivo (melhor em livros de colunas estreitas): rNNNN.txt
+  execFileSync("pdftotext", ["-enc", "UTF-8", "-raw", pdf, "-"], { maxBuffer: 512 * 1024 * 1024 })
+    .toString("utf8")
+    .split("\f")
+    .forEach((p, i) => {
+      if (p.trim()) writeFileSync(join(target, `r${String(i + 1).padStart(4, "0")}.txt`), p);
+    });
   // versão com colunas preservadas (tabelas): lNNNN.txt
   const layout = execFileSync("pdftotext", ["-enc", "UTF-8", "-layout", pdf, "-"], {
     maxBuffer: 512 * 1024 * 1024,

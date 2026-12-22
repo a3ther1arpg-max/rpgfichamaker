@@ -36,6 +36,8 @@ export const BOOKS = {
     title: "Sobrevivendo ao Horror",
     edition: "v1.3.1",
     kind: "suplemento",
+    // colunas estreitas: a ordem do arquivo (pdftotext -raw) lê melhor
+    mode: "raw",
   },
   "arquivos-secretos-01": {
     slug: "arquivos-secretos-01",
@@ -202,7 +204,7 @@ const requirementsOf = (t) =>
   /Pré-requisitos?:\s*([^.]+(?:\.\d+[^.]*)?)\./.exec(t)?.[1]?.trim() ?? null;
 const costOf = (t) => /\b(\d+)\s*PE\b/.exec(t)?.[0] ?? null;
 
-function loadBook(dir) {
+function loadBook(dir, mode) {
   const idx = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
   const lines = [];
   // página impressa = página do PDF − deslocamento. O deslocamento de cada página é o mais comum
@@ -219,7 +221,12 @@ function loadBook(dir) {
     return pdf - best;
   };
   for (const p of idx.pages) {
-    const raw = readFileSync(join(dir, `p${String(p.pdf_page).padStart(4, "0")}.txt`), "utf8");
+    const file = join(
+      dir,
+      `${mode === "raw" ? "r" : "p"}${String(p.pdf_page).padStart(4, "0")}.txt`,
+    );
+    if (!existsSync(file)) continue;
+    const raw = readFileSync(file, "utf8");
     const ls = raw
       .replace(/\u00ad/g, "")
       .split("\n")
@@ -229,6 +236,24 @@ function loadBook(dir) {
       // marca d'água do comprador (nome e e-mail) e aviso da editora: nunca entram na base
       if (/[\w.+-]+@[\w-]+\.[\w.]+|@gma|jamboeditora|permitido reproduzir/i.test(l)) continue;
       lines.push({ text: l, pdf: p.pdf_page, page: pageOf(p.pdf_page) });
+    }
+  }
+  // palavra quebrada com hífen no fim da linha: junta com a próxima ("Multifa-" + "cetado.")
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const a = lines[i].text;
+    const b = lines[i + 1].text;
+    if (/[a-zà-ú]-$/.test(a) && /^[a-zà-ú]/.test(b) && lines[i].pdf === lines[i + 1].pdf) {
+      const [first, ...rest] = b.split(" ");
+      lines[i].text = a.slice(0, -1) + first;
+      if (rest.length) lines[i + 1].text = rest.join(" ");
+      else lines.splice(i + 1, 1);
+    }
+  }
+  // "NEX 40% - Nome do Poder" com o ponto só na linha seguinte: junta as duas
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^NEX \d+%\s*[-–]\s*[^.]{2,60}$/.test(lines[i].text)) {
+      lines[i].text = `${lines[i].text} ${lines[i + 1].text}`;
+      lines.splice(i + 1, 1);
     }
   }
   return lines;
@@ -242,6 +267,16 @@ function joinText(ls) {
     else out += (out ? (/[.!?]$/.test(out) ? "\n" : " ") : "") + l;
   }
   return fixDice(out.trim());
+}
+
+/** A linha i é o título de uma trilha: "NEX 10% -" vem logo depois da descrição, sem outro título no meio. */
+function trailAhead(lines, i) {
+  for (let j = i + 1; j < lines.length && j < i + 45; j++) {
+    const x = lines[j].text;
+    if (/^NEX 10%\s*[-–]/.test(x)) return true;
+    if (isHeading(x) || /^NEX \d+%/.test(x)) return false;
+  }
+  return false;
 }
 
 export function extract(lines) {
@@ -293,7 +328,8 @@ export function extract(lines) {
     const t = L.text;
     const next = lines[i + 1]?.text ?? "";
 
-    if (/^COMBATENTE$|^ESPECIALISTA$|^OCULTISTA$/.test(t)) className = titleCase(t);
+    const cls = /\b(COMBATENTE|ESPECIALISTA|OCULTISTA)\b/.exec(isHeading(t) ? t : "");
+    if (cls) className = titleCase(cls[1]);
     // item com cabeçalho "ITEM OPERACIONAL CATEGORIA II | 1 ESPAÇO" (pode quebrar em duas linhas)
     const headLine = ITEM_HEAD.test(t)
       ? t
@@ -365,11 +401,11 @@ export function extract(lines) {
       continue;
     }
     // trilha: título seguido de descrição e, logo depois, "NEX 10% -"
-    if (
-      isNameLine(t) &&
-      !isHeading(t) &&
-      lines.slice(i + 1, i + 6).some((x) => /^NEX 10%\s*[-–]/.test(x.text))
-    ) {
+    const titleLike =
+      (isHeading(t) &&
+        !/^(TRILHAS?|PODERES|HABILIDADES|COMBATENTE|ESPECIALISTA|OCULTISTA)\b/.test(t)) ||
+      (isNameLine(t) && t.length <= 30 && next.length > 60);
+    if (titleLike && trailAhead(lines, i)) {
       close();
       trail = titleCase(t);
       open(
@@ -404,9 +440,13 @@ export function extract(lines) {
       // o título da origem é a linha-nome logo antes da descrição (ou da própria linha)
       const inline = !/^Perícias treinadas\./i.test(t);
       let k = inline ? i - 1 : i - 2;
-      while (k > 0 && i - k < 6 && !isNameLine(lines[k].text)) k--;
+      // título em caixa alta logo acima (livros com colunas estreitas); senão, a linha-nome
+      let h = i - 1;
+      while (h > 0 && i - h < 16 && !isHeading(lines[h].text)) h--;
+      if (h > 0 && i - h < 16 && isHeading(lines[h].text) && !/ORIGENS?/.test(lines[h].text)) k = h;
+      else while (k > 0 && i - k < 6 && !isNameLine(lines[k].text)) k--;
       const name = lines[k]?.text;
-      if (name && isNameLine(name) && !isHeading(name)) {
+      if (name && (isNameLine(name) || isHeading(name))) {
         if (cur) {
           const at = cur.lines.lastIndexOf(name);
           if (at >= 0) cur.lines = cur.lines.slice(0, at);
@@ -813,7 +853,7 @@ if (process.argv[1] && process.argv[1].endsWith("kb-extract.mjs")) {
     if (wanted.length && !wanted.includes(dir)) continue;
     const book = BOOKS[dir];
     if (!book || !existsSync(join(root, dir, "index.json"))) continue;
-    const lines = loadBook(join(root, dir));
+    const lines = loadBook(join(root, dir), book.mode);
     const entries = extract(lines);
     if (book.index) {
       const have = new Set(entries.map((e) => fold(e.name)));
@@ -829,7 +869,7 @@ if (process.argv[1] && process.argv[1].endsWith("kb-extract.mjs")) {
       seen.add(k);
       return true;
     });
-    const { index: _i, chapters, ...meta } = book;
+    const { index: _i, chapters, mode: _m, ...meta } = book;
     const sections = (chapters ?? []).map(([a, b, , title]) => ({
       title,
       page_start: a,
