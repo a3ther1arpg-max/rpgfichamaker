@@ -55,7 +55,7 @@ PRECISÃO (obrigatório):
 - Pergunte se o usuário quer conteúdo homebrew (criado por você) antes de criar qualquer coisa; quando criar, marque como [homebrew].
 - Números, custos, dados de dano, pré-requisitos, NEX/nível mínimo e textos de habilidades/rituais/magias devem vir dos livros encontrados. Copie os valores exatamente; não arredonde nem "lembre de cabeça".
 - Se os trechos não trouxerem a informação, diga claramente que não encontrou nos livros e só então use a internet ou seu conhecimento, avisando a fonte.
-- Ao criar fichas: confira no livro cada poder, ritual, magia e item escolhido (nome exato, custo, pré-requisito) antes de colocar na ficha, e respeite os limites do NEX/nível. Use os erros e avisos de create_character_sheet para corrigir antes de apresentar.
+- Ao criar fichas: confira os poderes, rituais e itens escolhidos com UMA chamada de read_entry (todos os nomes de uma vez) e então chame create_character_sheet. Não fique anunciando conferências: confira e faça. Respeite os limites do NEX/nível. Use os erros e avisos de create_character_sheet para corrigir antes de apresentar.
 - Ao falar de uma ficha salva, leia com get_sheet; não invente valores da ficha.
 - Seja direto: responda primeiro o que foi perguntado e depois os detalhes.
 
@@ -160,11 +160,26 @@ export const Route = createFileRoute("/api/chat")({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         /** correção pedida quando a 1ª versão citou coisas que não existem nos livros */
         let extraSystem = "";
-        const makeStream = (model: any, abortSignal?: AbortSignal) =>
-          streamText({
+        const makeStream = (model: any, abortSignal?: AbortSignal) => {
+          const baseSystem = SYSTEM_PROMPT + ordemRulesText() + preContext + extraSystem;
+          return streamText({
             model,
             ...(abortSignal ? { abortSignal } : {}),
-            system: SYSTEM_PROMPT + ordemRulesText() + preContext + extraSystem,
+            system: baseSystem,
+            // A IA não pode ficar só buscando: depois de algumas voltas, termina o que foi pedido.
+            prepareStep: ({ stepNumber }: { stepNumber: number }) => {
+              if (stepNumber >= 10)
+                return {
+                  toolChoice: "none" as const,
+                  system: `${baseSystem}\n\nÚLTIMA ETAPA: escreva agora a resposta final ao usuário com o que já foi feito e encontrado. Não diga que ainda vai conferir.`,
+                };
+              if (stepNumber >= 6)
+                return {
+                  activeTools: ["create_character_sheet", "update_sheet", "roll_dice"] as never,
+                  system: `${baseSystem}\n\nCHEGA DE BUSCAR: as buscas acabaram. Com o que você já tem, termine AGORA o que o usuário pediu — se pediu uma ficha, chame create_character_sheet com ela completa; senão, responda. Não anuncie mais conferências.`,
+                };
+              return undefined;
+            },
             messages: modelMessages,
             // com os registros e trechos já no prompt, poucas voltas bastam (cada volta custa tempo)
             stopWhen: stepCountIs(12),
@@ -196,6 +211,36 @@ export const Route = createFileRoute("/api/chat")({
                 }
               },
             }),
+            read_entry: tool({
+              description:
+                "Texto EXATO do livro de registros da base, pelo nome (até 12 de uma vez): use para conferir números, custos e pré-requisitos de poderes, rituais, itens e armas ANTES de usar na resposta ou na ficha. Uma chamada com todos os nomes basta — não repita.",
+              inputSchema: z.object({ names: z.array(z.string()).min(1).max(12) }),
+              execute: async ({ names }) => {
+                const out: Record<string, unknown>[] = [];
+                for (const raw of names) {
+                  const name = raw.replace(/[%_]/g, "").trim();
+                  const pick = async (pattern: string) =>
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    ((await (supabaseAdmin as any)
+                      .from("kb_entries")
+                      .select("id, name, category, page, cost, requirements, damage, critical, execution, range, duration, element, circle, item_category, spaces, kb_books!inner(title), kb_sources(text)")
+                      .ilike("name", pattern)
+                      .limit(3)).data ?? []) as Record<string, unknown>[];
+                  const rows = (await pick(name)).length ? await pick(name) : await pick(`%${name}%`);
+                  if (!rows.length) {
+                    out.push({ name: raw, found: false, note: "Não existe na base com esse nome." });
+                    continue;
+                  }
+                  for (const r of rows) {
+                    const src = r["kb_sources"] as { text: string } | { text: string }[] | null;
+                    const text = (Array.isArray(src) ? src[0]?.text : src?.text) ?? "";
+                    const { kb_sources: _s, kb_books, ...fields } = r;
+                    out.push({ ...fields, book: (kb_books as { title: string }).title, text: text.slice(0, 2500) });
+                  }
+                }
+                return { results: out };
+              },
+            }),
             search_documents: tool({
               description:
                 "Busca nos livros do usuário e nos livros públicos (regras, classes, rituais, magias, criaturas, itens, lore). Combina busca por significado com busca por palavras-chave. Passe em keywords os termos exatos do livro (nomes de rituais, poderes, classes, condições, criaturas) e sinônimos prováveis. Faça várias buscas curtas se precisar.",
@@ -222,7 +267,7 @@ export const Route = createFileRoute("/api/chat")({
             }),
             read_pages: tool({
               description:
-                "Lê o texto completo de páginas de um livro (até 4). Use depois de search_documents para conferir o contexto exato (ex.: o resto da descrição de um ritual que começa no fim de uma página).",
+                "Lê o texto completo de páginas de um livro (até 4), pela numeração do PDF que search_documents devolve (não a página impressa dos registros da base — para esses, use read_entry). Use para o resto de uma descrição que começa no fim de uma página.",
               inputSchema: z.object({
                 document_id: z.string(),
                 from_page: z.number().int().positive(),
@@ -314,6 +359,7 @@ export const Route = createFileRoute("/api/chat")({
             }),
           },
           });
+        };
 
         const stream = createUIMessageStream({
           originalMessages: messages,
