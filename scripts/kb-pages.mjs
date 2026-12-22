@@ -1,10 +1,13 @@
 // Processamento local da base de conhecimento — passo 1: texto dos livros, página por página.
-// Uso: node scripts/kb-pages.mjs "C:\caminho\dos\PDFs"   (precisa do pdftotext, que vem com o Git)
-// Gera kb-data/text/<livro>/pNNNN.txt (página do PDF) e kb-data/text/<livro>/index.json com a
-// página impressa de cada uma. A pasta kb-data/ fica fora do git (texto dos livros).
+// Uso: node scripts/kb-pages.mjs "C:\caminho\dos\PDFs"   (precisa do pdftotext e do Python com pypdf)
+// Gera em kb-data/text/<livro>/, para cada página N do PDF:
+//   pNNNN.txt  ordem de leitura (cada coluna junta)
+//   rNNNN.txt  ordem do arquivo (melhor em livros de colunas estreitas)
+//   lNNNN.txt  modo tabela (linhas e colunas alinhadas)
+// e index.json com a página impressa de cada uma. A pasta kb-data/ fica fora do git.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync, existsSync, statSync } from "node:fs";
-import { join, basename } from "node:path";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 const dir = process.argv[2];
 if (!dir || !existsSync(dir)) {
@@ -19,6 +22,31 @@ const slugOf = (name) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
+/** Número de páginas do PDF (pypdf). */
+const pageCount = (pdf) =>
+  Number(
+    execFileSync("python", [
+      "-P",
+      "-c",
+      "import sys,pypdf;print(len(pypdf.PdfReader(sys.argv[1]).pages))",
+      pdf,
+    ])
+      .toString()
+      .trim(),
+  );
+
+/** Texto de uma página (numeração real do PDF, sem depender das quebras de página). */
+const pageText = (pdf, n, mode) =>
+  execFileSync(
+    "pdftotext",
+    ["-q", "-enc", "UTF-8", ...(mode ? [mode] : []), "-f", String(n), "-l", String(n), pdf, "-"],
+    {
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  )
+    .toString("utf8")
+    .replace(/\f/g, "");
+
 const out = "kb-data/text";
 for (const f of readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".pdf"))) {
   const pdf = join(dir, f);
@@ -30,41 +58,23 @@ for (const f of readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".pdf"))
     continue;
   }
   mkdirSync(target, { recursive: true });
-  // modo padrão (ordem de leitura): mantém cada coluna junta, ao contrário de -layout
-  const text = execFileSync("pdftotext", ["-enc", "UTF-8", pdf, "-"], {
-    maxBuffer: 512 * 1024 * 1024,
-  }).toString("utf8");
-  const pages = text.split("\f");
-  // ordem do arquivo (melhor em livros de colunas estreitas): rNNNN.txt
-  execFileSync("pdftotext", ["-enc", "UTF-8", "-raw", pdf, "-"], { maxBuffer: 512 * 1024 * 1024 })
-    .toString("utf8")
-    .split("\f")
-    .forEach((p, i) => {
-      if (p.trim()) writeFileSync(join(target, `r${String(i + 1).padStart(4, "0")}.txt`), p);
-    });
-  // versão com colunas preservadas (tabelas): lNNNN.txt
-  const layout = execFileSync("pdftotext", ["-enc", "UTF-8", "-layout", pdf, "-"], {
-    maxBuffer: 512 * 1024 * 1024,
-  })
-    .toString("utf8")
-    .split("\f");
-  layout.forEach((p, i) => {
-    if (p.trim()) writeFileSync(join(target, `l${String(i + 1).padStart(4, "0")}.txt`), p);
-  });
+  const total = pageCount(pdf);
   const index = [];
-  pages.forEach((p, i) => {
-    const body = p.trim();
-    if (!body) return;
-    const n = String(i + 1).padStart(4, "0");
-    writeFileSync(join(target, `p${n}.txt`), body);
+  for (let n = 1; n <= total; n++) {
+    const nn = String(n).padStart(4, "0");
+    const body = pageText(pdf, n, null).trim();
+    if (!body) continue;
+    writeFileSync(join(target, `p${nn}.txt`), body);
+    writeFileSync(join(target, `r${nn}.txt`), pageText(pdf, n, "-raw"));
+    writeFileSync(join(target, `l${nn}.txt`), pageText(pdf, n, "-table"));
     // página impressa: número sozinho numa linha, perto do fim
     const printed = body
       .split("\n")
       .slice(-4)
       .map((l) => l.trim())
       .find((l) => /^\d{1,3}$/.test(l));
-    index.push({ pdf_page: i + 1, printed: printed ? Number(printed) : null, chars: body.length });
-  });
-  writeFileSync(indexFile, JSON.stringify({ file: f, slug, pages: index }, null, 1));
-  console.log(`+ ${slug}: ${index.length} páginas`);
+    index.push({ pdf_page: n, printed: printed ? Number(printed) : null, chars: body.length });
+  }
+  writeFileSync(indexFile, JSON.stringify({ file: f, slug, total, pages: index }, null, 1));
+  console.log(`+ ${slug}: ${index.length} de ${total} páginas com texto`);
 }

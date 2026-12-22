@@ -86,18 +86,31 @@ export const kbListEntries = createServerFn({ method: "GET" })
     const db = context.supabase as Db;
     await assertAdmin(db);
     const size = 50;
+    // filtros "incompletos" e "repetidos" olham a base toda; a página é cortada depois
+    const whole = data.filter !== "all";
     let query = db
       .from("kb_entries")
-      .select("*, kb_books!inner(slug, title)", { count: "exact" })
-      .order("name")
-      .range(data.page * size, data.page * size + size - 1);
+      .select("*, kb_books!inner(slug, title), kb_sources(entry_id)", { count: "exact" })
+      .order("name");
+    if (!whole) query = query.range(data.page * size, data.page * size + size - 1);
+    else query = query.limit(5000);
     if (data.category) query = query.eq("category", data.category);
     if (data.book) query = query.eq("kb_books.slug", data.book);
     if (data.q.trim()) query = query.ilike("name", `%${data.q.trim().replace(/[%_]/g, "")}%`);
     const { data: rows, count, error } = await query;
     if (error) throw new Error(error.message);
-    let list = (rows ?? []) as (KbEntryInput & Record<string, unknown>)[];
-    if (data.filter === "incomplete") list = list.filter((e) => kbIncomplete(e).length > 0);
+    // o texto exato do livro guardado cobre efeito e resumo
+    const withText = (e: Record<string, unknown>) => {
+      const s = e["kb_sources"];
+      const has = Array.isArray(s) ? s.length > 0 : !!s;
+      return { ...(e as KbEntryInput), source_text: has ? "(texto do livro)" : null };
+    };
+    let list = ((rows ?? []) as Record<string, unknown>[]).map((e) => ({
+      ...e,
+      incomplete: kbIncomplete(withText(e)),
+      has_text: withText(e).source_text !== null,
+    })) as unknown as (KbEntryInput & Record<string, unknown> & { incomplete: string[] })[];
+    if (data.filter === "incomplete") list = list.filter((e) => e.incomplete.length > 0);
     if (data.filter === "duplicates") {
       // mesmo nome e categoria em livros diferentes (ex.: item revisado num suplemento)
       const { data: all } = await db.from("kb_entries").select("name, category");
@@ -108,11 +121,9 @@ export const kbListEntries = createServerFn({ method: "GET" })
       }
       list = list.filter((e) => (n.get(`${e.category}|${e.name.toLowerCase()}`) ?? 0) > 1);
     }
-    return {
-      rows: list.map((e) => ({ ...e, incomplete: kbIncomplete(e) })) as unknown as KbRow[],
-      total: count ?? list.length,
-      size,
-    };
+    const total = whole ? list.length : (count ?? list.length);
+    if (whole) list = list.slice(data.page * size, data.page * size + size);
+    return { rows: list as unknown as KbRow[], total, size };
   });
 
 export const kbSaveEntry = createServerFn({ method: "POST" })

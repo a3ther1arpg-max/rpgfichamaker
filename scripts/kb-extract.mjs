@@ -13,7 +13,7 @@ export const BOOKS = {
     edition: "v1.3",
     kind: "base",
     // índice remissivo (páginas do PDF) e capítulos por página impressa
-    index: [332, 335],
+    index: [324, 327],
     chapters: [
       [7, 12, "regra_geral", "Introdução"],
       [13, 38, "habilidade", "Criação de Personagens"],
@@ -127,7 +127,9 @@ export function fixDice(t) {
   return t
     .replace(/([+\-–])\s?(\d+)O\b/g, (_, s, n) => `${s}${n}d20`)
     .replace(/([+\-–])(O{1,5})\b/g, (_, s, os) => `${s}${os.length}d20`)
-    .replace(/\b(\d+)O([+\-–]\d+)/g, "$1d20$2");
+    .replace(/\b(\d+)O([+\-–]\d+)/g, "$1d20$2")
+    .replace(/\b(\d+)O\b/g, "$1d20")
+    .replace(/\b(\d+)dO\b/g, "$1d20");
 }
 
 /** "MARTÍRIO DE SANGUE" → "Martírio de Sangue" (nomes em caixa alta). */
@@ -229,6 +231,7 @@ function loadBook(dir, mode) {
     const raw = readFileSync(file, "utf8");
     const ls = raw
       .replace(/\u00ad/g, "")
+      .replace(/[\ue000-\uf8ff]/g, " ") // ícones do livro (caracteres de uso privado)
       .split("\n")
       .map((l) => l.replace(/\s+/g, " ").trim());
     for (let l of ls) {
@@ -298,6 +301,14 @@ export function extract(lines) {
         if (r) e.requirements = r;
       }
       if (e.category === "ritual") Object.assign(e, { ...ritualFields(text), ...e });
+      // arma descrita em texto: "causa 2d8 pontos de dano de corte ... crítico 19/x2"
+      if (e.category === "arma") {
+        const flat = text.replace(/\s+/g, " ");
+        const dm = /causa (\d+d\d+(?:\s*\+\s*\d+)?) pontos? de dano(?: de ([a-zà-ú]+))?/.exec(flat);
+        if (dm && !e.damage) e.damage = `${dm[1].replace(/\s+/g, "")}${dm[2] ? ` ${dm[2]}` : ""}`;
+        const cr = /crítico (\d{2}\/x\d|x\d|\d{2})/.exec(flat);
+        if (cr && !e.critical) e.critical = cr[1];
+      }
       if (e.category === "origem" && !e.data.power) {
         const pw = /Perícias treinadas\.[^.]*\.\s*([A-ZÀ-Ú0-9][^.]{1,50})\./i.exec(
           text.replace(/\n/g, " "),
@@ -437,6 +448,33 @@ export function extract(lines) {
       );
       continue;
     }
+    // poder sem marcador: "Nome" e, logo abaixo, um parágrafo que termina com "Pré-requisito: ..."
+    if (
+      isNameLine(t) &&
+      !isHeading(t) &&
+      t.length <= 40 &&
+      next.length > 60 &&
+      !/Pré-requisito/.test(t) &&
+      lines
+        .slice(i + 1, i + 4)
+        .map((x) => x.text)
+        .join(" ")
+        .split(/\n/)[0]
+        .match(/Pré-requisitos?:/) &&
+      !isNameLine(next)
+    ) {
+      open(
+        {
+          category: "poder",
+          subcategory: context ? titleCase(context) : null,
+          name: t,
+          data: {},
+        },
+        null,
+        L,
+      );
+      continue;
+    }
     // origem: título, descrição e "Perícias Treinadas. X e Y."
     if (/Perícias treinadas\./i.test(t) && !/^Perícias treinadas [A-ZÀ-Ú]/i.test(t)) {
       // o título da origem é a linha-nome logo antes da descrição (ou da própria linha)
@@ -508,7 +546,14 @@ export function parseIndex(text) {
   const re =
     /([A-Za-zÀ-ú"“][^.\d]{1,70}?)\s*(?:\(([^)]+)\))?\s*\.{2,}\s*(\d{1,3}(?:\s*,\s*\d{1,3})*)/g;
   for (const m of flat.matchAll(re)) {
-    let name = m[1].trim().replace(/^([A-ZÀ-Ú])(?=\1)/, ""); // "SSaber Ampliado" (letra da seção)
+    let name = m[1].trim();
+    // letra da seção grudada: "SSaber Ampliado", "Ddama de Sangue"
+    if (
+      name.length > 2 &&
+      name[0].toLowerCase() === name[1].toLowerCase() &&
+      /^[A-ZÀ-Ú]/.test(name)
+    )
+      name = name.slice(1);
     name = name.replace(/^de arma\)\s*/, "");
     if (name.length < 2) continue;
     out.push({
@@ -730,7 +775,15 @@ const CELL_CAT = /^(0|I|II|III|IV|—)$/;
  */
 export function parseTable(layoutText) {
   const rows = layoutText.split("\n");
-  const hi = rows.findIndex((r) => /Categoria/.test(r) && r.trim().split(/\s{2,}/).length >= 3);
+  const hi = rows.findIndex(
+    (r) =>
+      /Categoria/.test(r) &&
+      r.trim().split(/\s+/).length >= 3 &&
+      r
+        .trim()
+        .split(/\s+/)
+        .every((w) => /^[A-ZÀ-Ú]/.test(w)),
+  );
   if (hi < 0) return null;
   const title =
     rows
@@ -738,32 +791,44 @@ export function parseTable(layoutText) {
       .reverse()
       .find((r) => /TABELA/.test(r))
       ?.trim() ?? "";
-  const header = rows[hi].trim().split(/\s{2,}/);
+  const header = rows[hi].trim().split(/\s+/); // colunas são palavras únicas
   const keys = header.slice(1).map((h) => COLS[fold(h)] ?? null);
   if (!keys.includes("item_category")) return null;
   const n = header.length - 1;
+  const catAt = keys.indexOf("item_category"); // a coluna Categoria nem sempre é a primeira
   const names = [];
   const data = [];
   for (const r of rows.slice(hi + 1)) {
-    if (!r.trim() || /^\s*\d{1,3}\s*$/.test(r) || /TABELA/.test(r)) continue;
+    if (!r.trim() || /^\s*\d{1,3}\s*$/.test(r)) continue;
+    if (/TABELA/.test(r)) break; // começou outra tabela
     const cells = r.trim().split(/\s{2,}/);
-    // linha com valores no fim: os últimos n campos (a 1ª é categoria)
-    if (cells.length >= n && CELL_CAT.test(cells[cells.length - n])) {
+    const flat = cells.join(" ").replace(/\s+/g, " ");
+    // linha com valores no fim: os últimos n campos (o 1º deles é a categoria)
+    if (cells.length >= n && CELL_CAT.test(cells[cells.length - n + catAt])) {
       data.push(cells.slice(cells.length - n));
       const head = cells
         .slice(0, cells.length - n)
         .join(" ")
+        .replace(/\s+/g, " ")
         .trim();
-      if (head && !isGroup(head)) names.push(head);
+      // nome quebrado: "Componentes" / "ritualísticos de (elemento)  0  1" → junta com o pendente
+      if (head && /^[a-zà-ú(]/.test(head) && names.length === data.length)
+        names[names.length - 1] += ` ${head}`;
+      else if (head && !isGroup(head)) names.push(head);
+    } else if (isHeading(cells[0]) || /:/.test(flat)) {
+      break; // título em caixa alta ou texto ao lado: a tabela acabou
+    } else if (isGroup(flat) || / – /.test(flat)) {
+      // título de grupo ("Corpo a Corpo – Duas Mãos"): ignora
     } else if (
       cells.length <= 2 &&
-      /^[A-ZÀ-Ú]/.test(cells[0]) &&
-      !isGroup(cells[0]) &&
+      /^[a-zà-ú(]/.test(cells[0]) &&
+      names.length &&
       cells[0].length <= 40
     ) {
+      // continuação do nome da linha anterior ("Emissor de  II 1" / "pulsos paranormais")
+      names[names.length - 1] += ` ${cells[0]}`;
+    } else if (cells.length <= 2 && /^[A-ZÀ-Ú]/.test(cells[0]) && cells[0].length <= 40) {
       names.push(cells[0]);
-    } else if (cells.length <= 2 && isGroup(cells[0])) {
-      // título de grupo: ignora
     } else break; // texto corrido: fim da tabela
   }
   if (!names.length || names.length !== data.length)
@@ -790,63 +855,287 @@ export function tablePass(dir, entries, lines) {
   for (const f of readdirSync(dir).filter((x) => /^l\d{4}\.txt$/.test(x))) {
     const txt = readFileSync(join(dir, f), "utf8");
     if (!/TABELA/.test(txt) || !/Categoria/.test(txt)) continue;
-    const tb = parseTable(txt);
-    if (!tb) continue;
-    const pdf = Number(f.slice(1, 5));
-    if (!tb.ok) {
-      report.push(`${f} ${tb.title}: ${tb.names} nomes x ${tb.rows} linhas — conferir à mão`);
-      continue;
-    }
-    const t = fold(tb.title);
-    const cat = /municao/.test(t)
-      ? "municao"
-      : /protec/.test(t)
-        ? "protecao"
-        : /modificac/.test(t)
-          ? "modificacao"
-          : /amaldicoad/.test(t)
-            ? "maldicao"
-            : /paranorma/.test(t)
-              ? "item_paranormal"
-              : /arma/.test(t)
-                ? "arma"
-                : "item";
-    for (const it of tb.items) {
-      const { name, damage_type, defense, ...stats } = it;
-      const isAmmo = /^(balas|flechas|cartuchos|foguete|virotes|dardos)/.test(fold(name));
-      const extra = {
-        ...(damage_type ? { damage_type } : {}),
-        ...(defense ? { defense } : {}),
-        table: titleCase(tb.title),
-      };
-      const e = byName.get(fold(name));
-      const kind = isAmmo ? "municao" : cat;
-      if (e) {
-        for (const [k, v] of Object.entries(stats)) if (e[k] == null) e[k] = v;
-        if (isAmmo) e.category = "municao";
-        if (["item", "regra_geral"].includes(e.category) && cat !== "item") e.category = cat;
-        e.data = { ...e.data, ...extra };
-      } else {
-        const row = Object.entries({ ...stats, ...extra })
-          .map(([k, v]) => `${k}: ${v}`)
-          .join("; ");
-        const ne = {
-          category: kind,
-          subcategory: titleCase(tb.title.replace(/^TABELA ?[\d.]+: ?/, "")),
-          name,
-          page: pageOfPdf.get(pdf) ?? pdf,
-          section: titleCase(tb.title),
-          ...stats,
-          data: { pdf_page: pdf, via: "tabela", ...extra },
-          source_text: `${name} — ${row}`,
-        };
-        entries.push(ne);
-        byName.set(fold(name), ne);
+    // uma página pode ter mais de uma tabela: lê cada bloco "TABELA ..." separado
+    const blocks = txt.split(/(?=^.*TABELA ?\d)/m).filter((x) => /TABELA/.test(x));
+    for (const raw of blocks) {
+      // tabela ao lado de uma coluna de texto: lê só a partir da coluna onde ela começa
+      const first = raw.split("\n").find((l) => /TABELA/.test(l)) ?? "";
+      const col = first.search(/TABELA/);
+      const block =
+        col > 20
+          ? raw
+              .split("\n")
+              .map((l) => l.slice(Math.max(0, col - 2)))
+              .join("\n")
+          : raw;
+      if (/PATENTE|ORIGENS|PERÍCIAS|DIFICULDADE|URGÊNCIA|ESPECTRO|NOMES/.test(first)) continue;
+      const tb = parseTable(block);
+      if (!tb) continue;
+      const pdf = Number(f.slice(1, 5));
+      if (!tb.ok) {
+        report.push(`${f} ${tb.title}: ${tb.names} nomes x ${tb.rows} linhas — conferir à mão`);
+        continue;
       }
+      const t = fold(tb.title);
+      const cat = /municao/.test(t)
+        ? "municao"
+        : /protec/.test(t)
+          ? "protecao"
+          : /modificac/.test(t)
+            ? "modificacao"
+            : /amaldicoad/.test(t)
+              ? "maldicao"
+              : /paranorma/.test(t)
+                ? "item_paranormal"
+                : /arma/.test(t)
+                  ? "arma"
+                  : "item";
+      for (const it of tb.items) {
+        let { name, damage_type, defense, ...stats } = it;
+        const isAmmo = /^(balas|flechas|cartuchos|foguete|virotes|dardos|combustivel)/.test(
+          fold(name),
+        );
+        // "Leve" / "Pesada" na tabela de proteções = "Proteção Leve" / "Proteção Pesada"
+        if (cat === "protecao" && /^(leve|pesada)$/.test(fold(name))) name = `Proteção ${name}`;
+        const extra = {
+          ...(damage_type ? { damage_type } : {}),
+          ...(defense ? { defense } : {}),
+          table: titleCase(tb.title),
+        };
+        const e = byName.get(fold(name));
+        const kind = isAmmo ? "municao" : cat;
+        if (e) {
+          for (const [k, v] of Object.entries(stats)) if (e[k] == null) e[k] = v;
+          if (isAmmo) e.category = "municao";
+          if (["item", "regra_geral"].includes(e.category) && cat !== "item") e.category = cat;
+          e.data = { ...e.data, ...extra };
+        } else {
+          const row = Object.entries({ ...stats, ...extra })
+            .map(([k, v]) => `${k}: ${v}`)
+            .join("; ");
+          const ne = {
+            category: kind,
+            subcategory: titleCase(tb.title.replace(/^TABELA ?[\d.]+: ?/, "")),
+            name,
+            page: pageOfPdf.get(pdf) ?? pdf,
+            section: titleCase(tb.title),
+            ...stats,
+            data: { pdf_page: pdf, via: "tabela", ...extra },
+            source_text: `${name} — ${row}`,
+          };
+          entries.push(ne);
+          byName.set(fold(name), ne);
+        }
+      }
+      report.push(`${f} ${tb.title}: ${tb.items.length} linhas`);
     }
-    report.push(`${f} ${tb.title}: ${tb.items.length} linhas`);
   }
   return report;
+}
+
+// ---------- fichas de criatura ("VD 60", Defesa, PV, ações...) ----------
+const ELEM_WORDS = /^(CONHECIMENTO|ENERGIA|MORTE|SANGUE|MEDO|REALIDADE|PARANORMAL)$/;
+/** linha da ficha que não é o nome: elementos, tipo e tamanho, presença perturbadora */
+const STAT_LINE =
+  /(CRIATURA|PESSOA|ANIMAL)\s+(MINÚSCULO|PEQUENO|MÉDIO|GRANDE|ENORME|COLOSSAL)|^PRESENÇA|^(CONHECIMENTO|ENERGIA|MORTE|SANGUE|MEDO|REALIDADE)(\s|$)|^(PADRÃO|MOVIMENTO|LIVRE|REAÇÃO|COMPLETA|AÇÕES|TESTE|DANO|SENTIDOS|DEFESA|PERÍCIAS|RESISTÊNCIAS|IMUNIDADES|VULNERABILIDADES|DESLOCAMENTO|ATRIBUTOS|ENIGMA|PONTOS|FORTITUDE|REFLEXOS|VONTADE|INICIATIVA|PERCEPÇÃO)\b|^(AGI|FOR|INT|PRE|VIG) -?\d/i;
+
+/** Campos da ficha de uma criatura, lidos do texto exato. */
+export function creatureStats(text) {
+  const flat = text.replace(/\s+/g, " ");
+  const num = (re) => {
+    const m = re.exec(flat);
+    return m ? Number(m[1]) : null;
+  };
+  const str = (re) => re.exec(flat)?.[1]?.trim() ?? null;
+  const at = (k) => {
+    const m = new RegExp(`\\b${k} (-?\\d+)\\b`).exec(flat);
+    return m ? Number(m[1]) : null;
+  };
+  const attrVals = {
+    AGI: at("AGI"),
+    FOR: at("FOR"),
+    INT: at("INT"),
+    PRE: at("PRE"),
+    VIG: at("VIG"),
+  };
+  const attrs = Object.values(attrVals).every((v) => v !== null) ? attrVals : null;
+  const attacks = [
+    ...flat.matchAll(
+      /(?:AGREDIR|ATAQUE)?\s*([A-ZÀ-Ú][A-ZÀ-Ú ]{2,40}?)\s+(Corpo a corpo|[A-ZÀ-Ú][a-zà-ú]+ \(\d+m\)|À distância[^T]*?)(?: x(\d))?\s+TESTE ([^|]+?)\s*\|\s*DANO ([^A-Z]*?(?:[a-zà-ú]+)?)(?=\s+[A-ZÀ-Ú]{3,}|$)/g,
+    ),
+  ].map((m) => ({
+    name: titleCase(m[1].trim()),
+    reach: m[2].trim(),
+    ...(m[3] ? { times: Number(m[3]) } : {}),
+    test: m[4].trim(),
+    damage: m[5].trim(),
+  }));
+  const size = /\b(MINÚSCULO|PEQUENO|MÉDIO|GRANDE|ENORME|COLOSSAL)\b/.exec(flat)?.[1];
+  const kind = /\b(CRIATURA|PESSOA|ANIMAL|SER)\b/.exec(flat)?.[1];
+  return {
+    vd: num(/\bVD (\d+)/),
+    defense: num(/DEFESA (\d+)/i),
+    pv: num(/(?:PONTOS DE VIDA|\bPV) (\d+)/),
+    pv_hurt: num(/(\d+) machucad|Machucado (\d+)/i) ?? num(/Machucado (\d+)/i),
+    size: size ? titleCase(size) : null,
+    type: kind ? titleCase(kind) : null,
+    presence: str(/PRESENÇA PERTURBADORA (.+?)(?= SENTIDOS| DEFESA|$)/),
+    senses: str(/SENTIDOS (.+?)(?= INICIATIVA| DEFESA|$)/),
+    initiative: str(/INICIATIVA (\S+)/),
+    fortitude: str(/FORTITUDE (\S+)/i),
+    reflexes: str(/REFLEXOS (\S+)/i),
+    will: str(/VONTADE (\S+)/i),
+    resistances: str(/RESISTÊNCIAS (.+?)(?= VULNERABILIDADES| IMUNIDADES| ATRIBUTOS|$)/),
+    vulnerabilities: str(/VULNERABILIDADES (.+?)(?= IMUNIDADES| RESISTÊNCIAS| ATRIBUTOS|$)/),
+    immunities: str(/IMUNIDADES (.+?)(?= VULNERABILIDADES| RESISTÊNCIAS| ATRIBUTOS|$)/),
+    attributes: attrs,
+    displacement: str(/DESLOCAMENTO (.+?)(?= [A-ZÀ-Ú]{4,}|$)/),
+    attacks,
+  };
+}
+
+/** Corrige um nome embaralhado pelo índice do livro: o nome do índice mais parecido na mesma página. */
+export function indexNameFixer(lines, book) {
+  if (!book.index) return null;
+  const items = parseIndex(
+    lines
+      .filter((l) => l.pdf >= book.index[0] && l.pdf <= book.index[1])
+      .map((l) => l.text)
+      .join("\n"),
+  );
+  const grams = (s) => {
+    const f = ` ${fold(s)} `;
+    const g = new Set();
+    for (let i = 0; i < f.length - 2; i++) g.add(f.slice(i, i + 3));
+    return g;
+  };
+  const sim = (a, b) => {
+    const A = grams(a);
+    const B = grams(b);
+    let n = 0;
+    for (const x of A) if (B.has(x)) n++;
+    return n / Math.max(A.size, B.size);
+  };
+  return (name, page) => {
+    if (items.some((it) => fold(it.name) === fold(name))) return name;
+    let best = null;
+    for (const it of items)
+      if (it.pages.some((p) => Math.abs(p - page) <= 1)) {
+        const s = sim(it.name, name);
+        if (!best || s > best.s) best = { s, name: it.name };
+      }
+    return best && best.s >= 0.3 ? best.name.charAt(0).toUpperCase() + best.name.slice(1) : name;
+  };
+}
+
+export function creaturePass(lines, entries, kind = "criatura", fixName = null) {
+  const starts = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/(^|\s)VD \d+(\s|$)/.test(lines[i].text) || lines[i].text.length > 60) continue;
+    // a linha do VD pode ser a do tipo ("PESSOA MÉDIO VD 80"): o nome vem antes dela
+    // nome: título em caixa alta logo acima (pulando a linha do elemento)
+    const prevVd = starts.length ? starts[starts.length - 1].vd : -1;
+    const look = (win) => {
+      let k = i - 1;
+      while (
+        k > prevVd + 1 &&
+        i - k <= win &&
+        (STAT_LINE.test(lines[k].text) || !isHeading(lines[k].text))
+      )
+        k--;
+      return k > prevVd &&
+        i - k <= win &&
+        isHeading(lines[k].text) &&
+        !STAT_LINE.test(lines[k].text)
+        ? k
+        : -1;
+    };
+    let k = look(6);
+    if (k < 0) k = look(14);
+    if (k >= 0) {
+      // título em duas linhas ("COMANDANTE" / "MERCENÁRIO"): junta
+      let top = k;
+      while (
+        top > 0 &&
+        k - top < 2 &&
+        isHeading(lines[top - 1].text) &&
+        !STAT_LINE.test(lines[top - 1].text) &&
+        lines[top - 1].text.length <= 25
+      )
+        top--;
+      starts.push({ at: top, nameEnd: k, vd: i });
+    }
+  }
+  const byName = new Map(entries.map((e, j) => [fold(e.name), j]));
+  let added = 0;
+  starts.forEach((s, n) => {
+    const end = n + 1 < starts.length ? starts[n + 1].at : Math.min(lines.length, s.at + 120);
+    const body = lines.slice(s.nameEnd + 1, Math.min(end, s.at + 160)).map((l) => l.text);
+    const text = joinText(body).slice(0, 8000);
+    let name = titleCase(
+      lines
+        .slice(s.at, s.nameEnd + 1)
+        .map((l) => l.text)
+        .join(" "),
+    );
+    // frase de destaque antes do nome ("Você não deve... Osangue de Iabo") e palavras de tipo/elemento
+    name = name.split(/\.\s+/).pop().trim();
+    name = name
+      .replace(
+        /\b(Energia|Conhecimento|Sangue|Morte|Medo)\b(?=\s+(Energia|Conhecimento|Sangue|Morte|Medo|Criatura|Pessoa)\b)/g,
+        "",
+      )
+      .replace(
+        /\s+(Energia|Conhecimento|Sangue|Morte|Medo)?\s*(criatura|pessoa|animal)\s+(minúsculo|pequeno|médio|grande|enorme|colossal)\s*$/i,
+        "",
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (fixName) name = fixName(name || lines[s.at].text, lines[s.at].page);
+    const stats = creatureStats(text);
+    // variante numa linha à parte entre o nome e o VD ("ZUMBI DE SANGUE" / "BESTIAL")
+    const variant = lines
+      .slice(s.nameEnd + 1, s.vd)
+      .map((l) => l.text)
+      .filter((x) => isHeading(x) && !STAT_LINE.test(x) && x.length <= 20);
+    if (variant.length) name = `${name} ${titleCase(variant.join(" "))}`;
+    const elements = lines
+      .slice(s.nameEnd + 1, s.vd)
+      .flatMap((l) => l.text.match(/\b(CONHECIMENTO|ENERGIA|MORTE|SANGUE|MEDO)\b/g) ?? [])
+      .map(titleCase);
+    const e = {
+      category: kind,
+      subcategory: elements.join(" / ") || null,
+      name,
+      page: lines[s.at].page,
+      section: "Ameaças",
+      element: elements.join(" / ") || null,
+      damage: stats.attacks[0]?.damage ?? null,
+      data: {
+        pdf_page: lines[s.at].pdf,
+        via: "ficha",
+        ...Object.fromEntries(
+          Object.entries(stats).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)),
+        ),
+      },
+      source_text: text,
+    };
+    let j = byName.get(fold(name));
+    // já existe uma ficha com esse nome: é uma variante — título completo dela ou o VD no nome
+    if (j != null && entries[j].data?.via === "ficha") {
+      const top = titleCase(lines[s.at].text);
+      e.name = !byName.has(fold(top)) ? top : `${name} (VD ${stats.vd})`;
+      j = byName.get(fold(e.name));
+    }
+    if (j != null)
+      entries[j] = { ...entries[j], ...e, category: entries[j].category === "npc" ? "npc" : kind };
+    else {
+      entries.push(e);
+      byName.set(fold(e.name), entries.length - 1);
+      added++;
+    }
+  });
+  return { found: starts.length, added };
 }
 
 // ---------- execução ----------
@@ -866,6 +1155,10 @@ if (process.argv[1] && process.argv[1].endsWith("kb-extract.mjs")) {
       entries.push(...paragraphPass(lines, book, have));
     }
     for (const r of tablePass(join(root, dir), entries, lines)) console.log("   tabela", r);
+    // fichas de criatura: sempre na leitura normal (o modo -raw embaralha a ficha)
+    const statLines = book.mode === "raw" ? loadBook(join(root, dir)) : lines;
+    const cr = creaturePass(statLines, entries, "criatura", indexNameFixer(statLines, book));
+    if (cr.found) console.log(`   fichas de criatura: ${cr.found} (${cr.added} novas)`);
     // mesmo nome e categoria no mesmo livro: junta (ex.: errata no fim do livro fica de fora)
     const seen = new Set();
     const unique = entries.filter((e) => {
