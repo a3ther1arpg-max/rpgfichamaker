@@ -79,7 +79,7 @@ async function copyImage(url: string, userId: string): Promise<string | null> {
     const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const path = `${userId}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabaseAdmin.storage.from("avatars").upload(path, buf, { contentType: type.split(";")[0] });
+    const { error } = await supabaseAdmin.storage.from("avatars").upload(path, buf, { contentType: type.split(";")[0] ?? type });
     if (error) return null;
     return supabaseAdmin.storage.from("avatars").getPublicUrl(path).data.publicUrl;
   } catch {

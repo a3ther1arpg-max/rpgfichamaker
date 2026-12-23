@@ -336,6 +336,7 @@ export type Database = {
       }
       campaigns: {
         Row: {
+          hide_players: boolean
           cover_url: string | null
           created_at: string
           description: string | null
@@ -347,6 +348,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          hide_players?: boolean
           cover_url?: string | null
           created_at?: string
           description?: string | null
@@ -358,6 +360,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          hide_players?: boolean
           cover_url?: string | null
           created_at?: string
           description?: string | null
@@ -423,6 +426,105 @@ export type Database = {
           invited_by?: string
           responded_at?: string | null
           status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      campaign_boards: {
+        Row: {
+          campaign_id: string
+          created_at: string
+          data: Json
+          id: string
+          name: string
+          shared: boolean
+          updated_at: string
+        }
+        Insert: {
+          campaign_id: string
+          created_at?: string
+          data?: Json
+          id?: string
+          name?: string
+          shared?: boolean
+          updated_at?: string
+        }
+        Update: {
+          campaign_id?: string
+          created_at?: string
+          data?: Json
+          id?: string
+          name?: string
+          shared?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      campaign_notes: {
+        Row: {
+          campaign_id: string
+          content: string
+          created_at: string
+          id: string
+          shared: boolean
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          campaign_id: string
+          content?: string
+          created_at?: string
+          id?: string
+          shared?: boolean
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          campaign_id?: string
+          content?: string
+          created_at?: string
+          id?: string
+          shared?: boolean
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      campaign_rolls: {
+        Row: {
+          campaign_id: string
+          character_id: string | null
+          character_name: string | null
+          created_at: string
+          crit: boolean
+          detail: string | null
+          id: string
+          title: string
+          total: number | null
+          user_id: string
+        }
+        Insert: {
+          campaign_id: string
+          character_id?: string | null
+          character_name?: string | null
+          created_at?: string
+          crit?: boolean
+          detail?: string | null
+          id?: string
+          title: string
+          total?: number | null
+          user_id?: string
+        }
+        Update: {
+          campaign_id?: string
+          character_id?: string | null
+          character_name?: string | null
+          created_at?: string
+          crit?: boolean
+          detail?: string | null
+          id?: string
+          title?: string
+          total?: number | null
           user_id?: string
         }
         Relationships: []

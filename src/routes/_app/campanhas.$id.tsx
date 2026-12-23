@@ -8,6 +8,11 @@ import {
   Check,
   Copy,
   Crown,
+  Dices,
+  Eye,
+  EyeOff,
+  NotebookPen,
+  Network,
   Link2,
   Loader2,
   LogOut,
@@ -21,6 +26,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { normalizeSheet, type Sheet } from "@/lib/sheets";
 import { GmShield } from "@/components/campaign/GmShield";
+import { CampaignNotes } from "@/components/campaign/CampaignNotes";
+import { CampaignBoards } from "@/components/campaign/MindMap";
+import { CampaignRolls } from "@/components/campaign/CampaignRolls";
 import {
   CampaignForm,
   MiniBar,
@@ -41,7 +49,7 @@ function CampaignPage() {
   const qc = useQueryClient();
   const { session } = useSession();
   const me = session?.user.id;
-  const [tab, setTab] = useState<"mesa" | "escudo">("mesa");
+  const [tab, setTab] = useState<"mesa" | "notas" | "mapa" | "rolagens" | "escudo">("mesa");
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [inviteCode, setInviteCode] = useState("");
@@ -191,6 +199,19 @@ function CampaignPage() {
     if (uid === me) navigate({ to: "/campanhas" });
     else qc.invalidateQueries({ queryKey: ["campaign", id] });
   }
+  async function toggleHidden() {
+    const { error } = await supabase
+      .from("campaigns")
+      .update({ hide_players: !campaign.hide_players })
+      .eq("id", id);
+    if (error)
+      alert(
+        /hide_players/.test(error.message)
+          ? "Rode o arquivo supabase/campanha-notas-mapa.sql no Supabase para ativar esta opção."
+          : error.message,
+      );
+    qc.invalidateQueries({ queryKey: ["campaign", id] });
+  }
   async function deleteCampaign() {
     if (!confirm(`Excluir a campanha "${campaign.name}"? Isso não apaga as fichas dos jogadores.`))
       return;
@@ -258,19 +279,23 @@ function CampaignPage() {
       </div>
 
       <div className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
-        {isGm && (
-          <div className="mb-6 flex gap-1 border-b border-border">
-            {(
-              [
-                ["mesa", "Mesa", Users],
-                ["escudo", "Escudo do Mestre", Shield],
-              ] as const
-            ).map(([k, l, Icon]) => (
+        <div className="scrollbar-thin-dark mb-6 flex gap-1 overflow-x-auto border-b border-border">
+          {(
+            [
+              ["mesa", "Mesa", Users, false],
+              ["notas", "Notas", NotebookPen, false],
+              ["mapa", "Mapa mental", Network, false],
+              ["rolagens", "Rolagens", Dices, true],
+              ["escudo", "Escudo do Mestre", Shield, true],
+            ] as const
+          )
+            .filter(([, , , gmOnly]) => isGm || !gmOnly)
+            .map(([k, l, Icon]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`relative flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${tab === k ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                className={`relative flex shrink-0 items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${tab === k ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
                 <Icon className={`size-4 ${tab === k ? "text-primary" : ""}`} /> {l}
                 {tab === k && (
@@ -278,10 +303,15 @@ function CampaignPage() {
                 )}
               </button>
             ))}
-          </div>
-        )}
+        </div>
 
-        {tab === "escudo" && isGm ? (
+        {tab === "notas" ? (
+          <CampaignNotes campaignId={id} isGm={isGm} />
+        ) : tab === "mapa" ? (
+          <CampaignBoards campaignId={id} isGm={isGm} />
+        ) : tab === "rolagens" && isGm ? (
+          <CampaignRolls campaignId={id} characters={characters} members={members} />
+        ) : tab === "escudo" && isGm ? (
           <GmShield campaignId={id} characters={characters} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -301,7 +331,33 @@ function CampaignPage() {
                 <h2 className="mb-3 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-foreground">
                   Personagens{" "}
                   <span className="h-px flex-1 bg-gradient-to-r from-primary/40 to-transparent" />
+                  {isGm && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleHidden()}
+                      title={
+                        campaign.hide_players
+                          ? "Os jogadores só veem o próprio personagem"
+                          : "Os jogadores veem uns aos outros"
+                      }
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-semibold normal-case tracking-normal ${campaign.hide_players ? "border-primary/50 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {campaign.hide_players ? (
+                        <EyeOff className="size-3.5" />
+                      ) : (
+                        <Eye className="size-3.5" />
+                      )}
+                      {campaign.hide_players
+                        ? "Escondidos dos jogadores"
+                        : "Visíveis aos jogadores"}
+                    </button>
+                  )}
                 </h2>
+                {!isGm && campaign.hide_players && (
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    O mestre deixou os outros jogadores e personagens ocultos.
+                  </p>
+                )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   {members
                     .filter((m) => m.role === "player")
@@ -373,9 +429,7 @@ function CampaignPage() {
                           key={m.user_id}
                           style={{
                             animationDelay: `${i * 50}ms`,
-                            ...(theme
-                              ? { ...cardBg(theme), borderColor: theme.accent }
-                              : {}),
+                            ...(theme ? { ...cardBg(theme), borderColor: theme.accent } : {}),
                           }}
                           className="group relative animate-rise overflow-hidden rounded-2xl border border-border bg-card/60 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:shadow-[0_14px_40px_-18px_var(--crimson-glow)]"
                         >

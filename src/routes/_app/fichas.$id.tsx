@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { shareRollsWithCampaigns } from "@/lib/campaign-rolls";
 import { Button } from "@/components/ui/button";
 import { SheetView } from "@/components/SheetView";
 import { OrdemSheet } from "@/components/sheet/OrdemSheet";
@@ -76,6 +77,7 @@ export const Route = createFileRoute("/_app/fichas/$id")({
       sheet: normalizeSheet(data.data),
       publicToken: data.public_token,
       readOnly,
+      owner: !!uid && data.user_id === uid,
     };
   },
   // Sempre busca a ficha salva ao abrir (sem reaproveitar uma cópia antiga em cache)
@@ -315,6 +317,13 @@ function SheetPage() {
 
   const dirty = useRef(false);
   const readOnly = loaded.readOnly;
+  // rolagens do dono da ficha aparecem para o mestre das campanhas em que ela está
+  const nameRef = useRef(s.name);
+  nameRef.current = s.name;
+  useEffect(() => {
+    if (!loaded.owner) return;
+    return shareRollsWithCampaigns(loaded.id, () => nameRef.current);
+  }, [loaded.id, loaded.owner]);
   const [editThreat, setEditThreat] = useState(false);
   const set = (patch: Partial<Sheet>) => {
     // Ficha pública de outra pessoa: dá para mexer (rolar, testar), mas nada é salvo.
