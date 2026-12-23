@@ -117,9 +117,6 @@ export function CampaignNotes({ campaignId, isGm }: { campaignId: string; isGm: 
           >
             <FileText className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{n.title || "Sem título"}</span>
-            {isGm && n.shared && (
-              <Eye className="size-3 shrink-0 text-primary" aria-label="Visível aos jogadores" />
-            )}
           </button>
         ))}
         {notes.length === 0 && (
@@ -229,15 +226,6 @@ function NoteEditor({
             >
               {reading ? <Pencil className="size-3" /> : <BookOpen className="size-3" />}
               {reading ? "Editar" : "Ler"}
-            </button>
-            <button
-              type="button"
-              onClick={() => save({ shared: !note.shared })}
-              title={note.shared ? "Os jogadores podem ler esta página" : "Só você vê esta página"}
-              className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${note.shared ? "border-primary/50 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
-            >
-              {note.shared ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
-              {note.shared ? "Jogadores veem" : "Só o mestre"}
             </button>
             <button
               type="button"

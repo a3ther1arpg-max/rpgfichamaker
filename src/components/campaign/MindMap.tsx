@@ -17,11 +17,13 @@ import {
   Handle,
   MarkerType,
   MiniMap,
+  NodeResizeControl,
   NodeResizer,
   Panel,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  ResizeControlVariant,
   addEdge,
   useEdgesState,
   useNodesState,
@@ -45,6 +47,8 @@ import {
   Gem,
   ImagePlus,
   LayoutTemplate,
+  Lock,
+  LockOpen,
   Lightbulb,
   Loader2,
   MapPin,
@@ -56,6 +60,7 @@ import {
   StickyNote,
   Swords,
   Trash2,
+  Type,
   UserRound,
   X,
   type LucideIcon,
@@ -95,15 +100,37 @@ type CardData = {
   text: string;
   image?: string | undefined;
   collapsed?: boolean | undefined;
+  expanded?: boolean | undefined;
+  locked?: boolean | undefined;
 };
-type AreaData = { title: string; color: string };
+type AreaData = { title: string; color: string; locked?: boolean | undefined };
+type TextSize = "s" | "m" | "l" | "xl";
+type TextData = { text: string; size: TextSize; color: string; locked?: boolean | undefined };
 type CardNode = Node<CardData, "card">;
 type AreaNode = Node<AreaData, "area">;
-type MapNode = CardNode | AreaNode;
+type TextNode = Node<TextData, "text">;
+type MapNode = CardNode | AreaNode | TextNode;
 type EdgeData = { dashed?: boolean | undefined };
 type MapEdge = Edge<EdgeData>;
 
-type BoardData = { nodes?: MapNode[]; edges?: MapEdge[] };
+type BoardData = { nodes?: MapNode[]; edges?: MapEdge[]; locked?: boolean };
+type Loaded = { nodes: MapNode[]; edges: MapEdge[]; locked: boolean };
+
+const CARD_W = 280;
+const TEXT_SIZES: Record<TextSize, { label: string; px: number }> = {
+  s: { label: "P", px: 14 },
+  m: { label: "M", px: 20 },
+  l: { label: "G", px: 30 },
+  xl: { label: "GG", px: 46 },
+};
+const TEXT_COLORS = [
+  "oklch(0.93 0.01 80)",
+  "oklch(0.64 0.21 22)",
+  "oklch(0.82 0.14 85)",
+  "oklch(0.74 0.15 145)",
+  "oklch(0.7 0.14 250)",
+  "oklch(0.7 0.17 300)",
+];
 
 const uid = () => crypto.randomUUID().slice(0, 12);
 const kindOf = (k: unknown): Kind => (typeof k === "string" && k in KINDS ? (k as Kind) : "nota");
@@ -133,8 +160,9 @@ export function hiddenByCollapse(
 }
 
 /** Só o que precisa ser guardado (sem seleção nem medidas). */
-function serialize(nodes: MapNode[], edges: MapEdge[]) {
+function serialize(nodes: MapNode[], edges: MapEdge[], locked: boolean) {
   return {
+    locked,
     nodes: nodes.map((n) => {
       const o: Record<string, unknown> = {
         id: n.id,
@@ -146,7 +174,7 @@ function serialize(nodes: MapNode[], edges: MapEdge[]) {
         o["width"] = Math.round(n.width ?? n.measured?.width ?? 420);
         o["height"] = Math.round(n.height ?? n.measured?.height ?? 300);
         o["zIndex"] = -1;
-      }
+      } else if (n.width) o["width"] = Math.round(n.width);
       return o;
     }),
     edges: edges.map((e) => ({
@@ -161,7 +189,7 @@ function serialize(nodes: MapNode[], edges: MapEdge[]) {
   };
 }
 
-function loadBoard(raw: unknown): { nodes: MapNode[]; edges: MapEdge[] } {
+function loadBoard(raw: unknown): Loaded {
   const d = (raw && typeof raw === "object" ? raw : {}) as BoardData;
   const nodes = (Array.isArray(d.nodes) ? d.nodes : [])
     .filter((n) => n && typeof n.id === "string" && n.position)
@@ -171,19 +199,35 @@ function loadBoard(raw: unknown): { nodes: MapNode[]; edges: MapEdge[] } {
         return {
           ...(n as AreaNode),
           zIndex: -1,
-          data: { title: a.title ?? "Área", color: a.color ?? AREA_COLORS[0]! },
+          data: { title: a.title ?? "Área", color: a.color ?? AREA_COLORS[0]!, locked: a.locked },
+        };
+      }
+      if (n.type === "text") {
+        const x = n.data as Partial<TextData>;
+        return {
+          ...(n as TextNode),
+          width: n.width ?? 320,
+          data: {
+            text: x.text ?? "",
+            size: x.size && x.size in TEXT_SIZES ? x.size : "l",
+            color: x.color ?? TEXT_COLORS[0]!,
+            locked: x.locked,
+          },
         };
       }
       const c = n.data as Partial<CardData>;
       return {
         ...(n as CardNode),
         type: "card",
+        width: n.width ?? CARD_W,
         data: {
           kind: kindOf(c.kind),
           title: c.title ?? "",
           text: c.text ?? "",
           image: c.image,
           collapsed: c.collapsed,
+          expanded: c.expanded,
+          locked: c.locked,
         },
       };
     });
@@ -191,7 +235,7 @@ function loadBoard(raw: unknown): { nodes: MapNode[]; edges: MapEdge[] } {
   const edges = (Array.isArray(d.edges) ? d.edges : []).filter(
     (e) => e && ids.has(e.source) && ids.has(e.target),
   );
-  return { nodes, edges };
+  return { nodes, edges, locked: !!d.locked };
 }
 
 // ---------- cartões ----------
@@ -200,8 +244,28 @@ type Ctx = {
   readOnly: boolean;
   childCount: (id: string) => number;
   toggle: (id: string) => void;
+  patch: (id: string, p: Record<string, unknown>) => void;
 };
-const BoardCtx = createContext<Ctx>({ readOnly: true, childCount: () => 0, toggle: () => {} });
+const BoardCtx = createContext<Ctx>({
+  readOnly: true,
+  childCount: () => 0,
+  toggle: () => {},
+  patch: () => {},
+});
+
+/** Alça na borda direita para alargar o cartão/texto (a altura acompanha o conteúdo). */
+function WidthHandle({ color, min }: { color: string; min: number }) {
+  return (
+    <NodeResizeControl
+      position="right"
+      variant={ResizeControlVariant.Line}
+      minWidth={min}
+      maxWidth={900}
+      color={color}
+      className="!w-2 !border-0 !bg-transparent hover:!bg-white/20"
+    />
+  );
+}
 
 const HANDLE =
   "!size-3.5 !border-2 !border-background !bg-white/70 opacity-0 transition-opacity group-hover:opacity-100 [.selected_&]:opacity-100";
@@ -218,45 +282,63 @@ function Handles() {
 }
 
 function CardView({ id, data, selected }: NodeProps<CardNode>) {
-  const { childCount, toggle } = useContext(BoardCtx);
+  const { childCount, toggle, patch, readOnly } = useContext(BoardCtx);
   const k = KINDS[data.kind];
   const Icon = k.icon;
   const kids = childCount(id);
+  const long = data.text.length > 260 || data.text.split("\n").length > 6;
   return (
     <div
-      className="group relative w-[250px] overflow-hidden rounded-xl border bg-[linear-gradient(160deg,oklch(0.2_0.01_40/0.96),oklch(0.13_0.005_40/0.97))] text-left shadow-[0_18px_40px_-20px_black] backdrop-blur transition-[box-shadow,border-color] duration-200"
+      className="group relative w-full min-w-[200px] overflow-hidden rounded-xl border bg-[linear-gradient(160deg,oklch(0.21_0.01_40),oklch(0.14_0.005_40))] text-left shadow-[0_18px_40px_-20px_black] transition-[box-shadow,border-color] duration-200"
       style={{
-        borderColor: selected ? k.color : "oklch(1 0 0 / 0.1)",
+        borderColor: selected ? k.color : "oklch(1 0 0 / 0.12)",
         boxShadow: selected
           ? `0 0 0 1px ${k.color}, 0 0 28px -6px ${k.color}, 0 18px 40px -20px black`
           : undefined,
       }}
     >
       <Handles />
+      {selected && !readOnly && <WidthHandle color={k.color} min={200} />}
       <div className="h-1 w-full" style={{ background: k.color }} />
       {data.image && (
         <img
           src={data.image}
           alt=""
           draggable={false}
-          className="h-32 w-full object-cover"
+          className={`w-full object-cover ${data.expanded ? "max-h-80" : "h-36"}`}
           loading="lazy"
         />
       )}
-      <div className="px-3 pb-2.5 pt-2">
+      <div className="px-3.5 pb-3 pt-2.5">
         <div
-          className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em]"
+          className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em]"
           style={{ color: k.color }}
         >
           <Icon className="size-3.5" /> {k.label}
+          {data.locked && <Lock className="ml-auto size-3 text-muted-foreground" />}
         </div>
-        <div className="font-display text-[15px] font-bold leading-snug text-foreground">
+        <div className="font-display text-[17px] font-bold leading-snug text-foreground">
           {data.title || <span className="text-muted-foreground/60">Sem título</span>}
         </div>
         {data.text && (
-          <p className="mt-1 line-clamp-5 whitespace-pre-wrap text-xs leading-relaxed text-foreground/70">
+          <p
+            className={`mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-[1.55] text-foreground/85 ${data.expanded ? "" : "line-clamp-6"}`}
+          >
             {data.text}
           </p>
+        )}
+        {(long || data.image) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              patch(id, { expanded: !data.expanded });
+            }}
+            className="nodrag mt-1.5 text-[11px] font-semibold hover:underline"
+            style={{ color: k.color }}
+          >
+            {data.expanded ? "Recolher" : "Ver tudo"}
+          </button>
         )}
         {kids > 0 && (
           <button
@@ -265,7 +347,7 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
               e.stopPropagation();
               toggle(id);
             }}
-            className="nodrag mt-2 flex items-center gap-1 rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+            className="nodrag mt-2 flex items-center gap-1 rounded-md border border-white/10 bg-black/30 px-2 py-0.5 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
           >
             {data.collapsed ? (
               <ChevronRight className="size-3" />
@@ -280,35 +362,87 @@ function CardView({ id, data, selected }: NodeProps<CardNode>) {
   );
 }
 
+/** Texto solto no mapa, sem cartão. Duplo clique para escrever. */
+function TextView({ id, data, selected }: NodeProps<TextNode>) {
+  const { patch, readOnly } = useContext(BoardCtx);
+  const [editing, setEditing] = useState(false);
+  const size = TEXT_SIZES[data.size];
+  const style = {
+    color: data.color,
+    fontSize: size.px,
+    lineHeight: 1.25,
+    textShadow: "0 2px 12px oklch(0 0 0 / 0.8)",
+  };
+  const font = data.size === "l" || data.size === "xl" ? "font-display font-bold" : "font-medium";
+  return (
+    <div
+      className={`group relative w-full rounded-lg px-2 py-1 ${selected ? "outline-dashed outline-1 outline-white/40" : ""}`}
+      onDoubleClick={(e) => {
+        if (readOnly) return;
+        e.stopPropagation();
+        setEditing(true);
+      }}
+    >
+      {selected && !readOnly && <WidthHandle color={data.color} min={60} />}
+      {data.locked && <Lock className="absolute -right-1 -top-1 size-3 text-muted-foreground" />}
+      {editing ? (
+        <textarea
+          autoFocus
+          defaultValue={data.text}
+          onBlur={(e) => {
+            patch(id, { text: e.target.value });
+            setEditing(false);
+          }}
+          onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+          rows={Math.max(1, data.text.split("\n").length)}
+          className={`nodrag nowheel block w-full resize-none bg-transparent outline-none ${font}`}
+          style={style}
+        />
+      ) : (
+        <div className={`whitespace-pre-wrap break-words ${font}`} style={style}>
+          {data.text || <span className="opacity-40">Texto livre</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AreaView({ data, selected }: NodeProps<AreaNode>) {
   const { readOnly } = useContext(BoardCtx);
   return (
     <>
       <NodeResizer
-        isVisible={selected && !readOnly}
+        isVisible={selected && !readOnly && !data.locked}
         minWidth={220}
         minHeight={160}
         color={data.color}
+        handleClassName="pointer-events-auto"
+        lineClassName="pointer-events-auto"
       />
       <div
-        className="size-full rounded-2xl border-2 border-dashed"
+        className="pointer-events-none size-full rounded-2xl border-2 border-dashed"
         style={{
           borderColor: `color-mix(in oklch, ${data.color} 55%, transparent)`,
           background: `linear-gradient(160deg, color-mix(in oklch, ${data.color} 14%, transparent), color-mix(in oklch, ${data.color} 4%, transparent))`,
         }}
       >
         <div
-          className="px-4 pt-3 font-display text-lg font-bold uppercase tracking-[0.2em]"
-          style={{ color: data.color }}
+          className={`area-drag pointer-events-auto inline-flex items-center gap-2 rounded-br-xl rounded-tl-2xl px-4 py-2 font-display text-lg font-bold uppercase tracking-[0.2em] ${data.locked || readOnly ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`}
+          style={{
+            color: data.color,
+            background: `color-mix(in oklch, ${data.color} 16%, transparent)`,
+          }}
+          title={data.locked ? "Área fixa" : "Arraste por aqui para mover a área"}
         >
           {data.title}
+          {data.locked && <Lock className="size-3.5 opacity-70" />}
         </div>
       </div>
     </>
   );
 }
 
-const nodeTypes = { card: CardView, area: AreaView } as unknown as NodeTypes;
+const nodeTypes = { card: CardView, area: AreaView, text: TextView } as unknown as NodeTypes;
 
 // ---------- lista de mapas ----------
 
@@ -385,7 +519,6 @@ export function CampaignBoards({ campaignId, isGm }: { campaignId: string; isGm:
             className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${current?.id === b.id ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
           >
             <Network className="size-3" /> {b.name}
-            {isGm && b.shared && <Eye className="size-3 text-primary" />}
           </button>
         ))}
         {isGm && (
@@ -410,14 +543,6 @@ export function CampaignBoards({ campaignId, isGm }: { campaignId: string; isGm:
               className="w-40 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-xs text-foreground focus:border-primary/50 focus:outline-none"
               aria-label="Nome do mapa"
             />
-            <button
-              type="button"
-              onClick={() => void patch(current, { shared: !current.shared })}
-              className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${current.shared ? "border-primary/50 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
-            >
-              {current.shared ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
-              {current.shared ? "Jogadores veem" : "Só o mestre"}
-            </button>
             <button
               type="button"
               onClick={() => void remove(current)}
@@ -502,7 +627,7 @@ export function Board({
   readOnly,
 }: {
   boardId: string;
-  initial: { nodes: MapNode[]; edges: MapEdge[] };
+  initial: Loaded;
   readOnly: boolean;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<MapNode>(initial.nodes);
@@ -512,6 +637,7 @@ export function Board({
   const [full, setFull] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [uploading, setUploading] = useState(false);
+  const [locked, setLocked] = useState(initial.locked);
 
   // jogadores: o mestre mudou o mapa
   useEffect(() => {
@@ -521,7 +647,7 @@ export function Board({
   }, [initial, readOnly, setNodes, setEdges]);
 
   // ----- salvar (só o mestre) -----
-  const saved = useRef(JSON.stringify(serialize(initial.nodes, initial.edges)));
+  const saved = useRef(JSON.stringify(serialize(initial.nodes, initial.edges, initial.locked)));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<string>(saved.current);
   const flush = useCallback(async () => {
@@ -540,12 +666,12 @@ export function Board({
   }, [boardId]);
   useEffect(() => {
     if (readOnly) return;
-    latest.current = JSON.stringify(serialize(nodes, edges));
+    latest.current = JSON.stringify(serialize(nodes, edges, locked));
     if (latest.current === saved.current) return;
     setStatus("saving");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 800);
-  }, [nodes, edges, readOnly, flush]);
+  }, [nodes, edges, locked, readOnly, flush]);
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -580,8 +706,16 @@ export function Board({
     [setNodes],
   );
   const ctx = useMemo<Ctx>(
-    () => ({ readOnly, childCount: (id) => childMap.get(id) ?? 0, toggle }),
-    [readOnly, childMap, toggle],
+    () => ({
+      readOnly,
+      childCount: (id) => childMap.get(id) ?? 0,
+      toggle,
+      patch: (id, p) =>
+        setNodes((ns) =>
+          ns.map((n) => (n.id === id ? ({ ...n, data: { ...n.data, ...p } } as MapNode) : n)),
+        ),
+    }),
+    [readOnly, childMap, toggle, setNodes],
   );
 
   const colorOf = useCallback(
@@ -592,8 +726,16 @@ export function Board({
     [nodes],
   );
   const shownNodes = useMemo(
-    () => nodes.map((n) => (hidden.has(n.id) ? { ...n, hidden: true } : n)),
-    [nodes, hidden],
+    () =>
+      nodes.map((n): MapNode => {
+        const fixed = locked || !!n.data.locked;
+        const base = { ...n, draggable: !fixed, hidden: hidden.has(n.id) };
+        // a área só se move pela barra do título; o resto dela deixa arrastar a câmera
+        return n.type === "area"
+          ? { ...base, dragHandle: ".area-drag", className: "!pointer-events-none" }
+          : base;
+      }),
+    [nodes, hidden, locked],
   );
   const shownEdges = useMemo(
     () =>
@@ -642,6 +784,7 @@ export function Board({
         id: uid(),
         type: "card",
         position,
+        width: CARD_W,
         data: { kind, title: extra.title ?? "", text: extra.text ?? "", image: extra.image },
         selected: true,
       };
@@ -663,6 +806,19 @@ export function Board({
       data: { title: "Nova área", color: AREA_COLORS[nodes.length % AREA_COLORS.length]! },
     };
     setNodes((ns) => [...ns, n]);
+  }
+
+  function addText() {
+    const p = center();
+    const n: TextNode = {
+      id: uid(),
+      type: "text",
+      position: p,
+      width: 320,
+      data: { text: "", size: "l", color: TEXT_COLORS[0]! },
+      selected: true,
+    };
+    setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), n]);
   }
 
   /** Cena com encontro, item e pista já ligados — um ponto de partida. */
@@ -743,8 +899,8 @@ export function Board({
     const h = node.height ?? node.measured?.height ?? 0;
     const kids = new Map<string, { x: number; y: number }>();
     for (const n of nodes) {
-      if (n.id === node.id || n.type !== "card") continue;
-      const cx = n.position.x + 125;
+      if (n.id === node.id || n.type === "area" || n.data.locked) continue;
+      const cx = n.position.x + (n.width ?? CARD_W) / 2;
       const cy = n.position.y + 40;
       if (
         cx > node.position.x &&
@@ -865,7 +1021,8 @@ export function Board({
           onNodeDragStart={onNodeDragStart}
           onNodeDrag={onNodeDrag}
           onNodeDoubleClick={(_, n) => {
-            const w = n.type === "area" ? (n.width ?? 400) : 250;
+            if (n.type === "text") return;
+            const w = n.width ?? CARD_W;
             void setCenter(n.position.x + w / 2, n.position.y + 80, { zoom: 1.15, duration: 500 });
           }}
           nodeTypes={nodeTypes}
@@ -902,7 +1059,9 @@ export function Board({
               nodeColor={(n) =>
                 n.type === "card"
                   ? KINDS[kindOf((n.data as CardData).kind)].color
-                  : `color-mix(in oklch, ${(n.data as AreaData).color} 30%, transparent)`
+                  : n.type === "text"
+                    ? "oklch(1 0 0 / 0.25)"
+                    : `color-mix(in oklch, ${(n.data as AreaData).color} 30%, transparent)`
               }
               nodeBorderRadius={6}
             />
@@ -925,6 +1084,7 @@ export function Board({
                   />
                 ))}
                 <span className="mx-1 h-6 w-px bg-white/10" />
+                <ToolButton icon={Type} label="Texto" onClick={addText} />
                 <ToolButton icon={SquareDashed} label="Área" onClick={addArea} />
                 <ToolButton icon={LayoutTemplate} label="Cena pronta" onClick={addSceneTemplate} />
                 <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-white/10 hover:text-foreground">
@@ -949,6 +1109,21 @@ export function Board({
             </Panel>
           )}
           <Panel position="top-right" className="!m-3 flex items-center gap-2">
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setLocked((l) => !l)}
+                title={
+                  locked
+                    ? "Tudo fixo: nada sai do lugar ao arrastar. Clique para destravar."
+                    : "Travar a posição de tudo no mapa"
+                }
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold backdrop-blur ${locked ? "border-primary/60 bg-primary/25 text-foreground" : "border-white/10 bg-black/70 text-foreground hover:border-primary/50"}`}
+              >
+                {locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
+                {locked ? "Travado" : "Travar"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setFull((f) => !f)}
@@ -1074,7 +1249,7 @@ function ToolButton({
       className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
     >
       <Icon className="size-3.5" style={color ? { color } : {}} />
-      <span className="hidden sm:inline">{label}</span>
+      <span className="hidden 2xl:inline">{label}</span>
     </button>
   );
 }
@@ -1145,12 +1320,63 @@ function Inspector({
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Arraste a área e os cartões dentro dela vão junto. Puxe os cantos para mudar o
-              tamanho.
+              Arraste pela barra do título: os cartões dentro dela vão junto. Puxe os cantos para
+              mudar o tamanho. Arrastar o fundo da área move só a câmera.
             </p>
+            <LockToggle on={!!node.data.locked} onChange={(v) => onPatch({ locked: v })} />
             <DeleteButton onDelete={onDelete} />
           </>
         )}
+      </aside>
+    );
+  }
+
+  if (node.type === "text") {
+    return (
+      <aside className={shell}>
+        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+          Texto livre {close}
+        </div>
+        <textarea
+          autoFocus={!node.data.text}
+          className={`${field} min-h-32 resize-y leading-relaxed`}
+          value={node.data.text}
+          onChange={(e) => onPatch({ text: e.target.value })}
+          placeholder="Escreva qualquer coisa solta no mapa…"
+        />
+        <div className="flex gap-1">
+          {(Object.keys(TEXT_SIZES) as TextSize[]).map((sz) => (
+            <button
+              key={sz}
+              type="button"
+              onClick={() => onPatch({ size: sz })}
+              className={`flex-1 rounded-md border px-2 py-1 text-xs font-bold ${node.data.size === sz ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+            >
+              {TEXT_SIZES[sz].label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          {TEXT_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => onPatch({ color: c })}
+              className="size-7 rounded-full"
+              style={{
+                background: c,
+                boxShadow: node.data.color === c ? `0 0 0 2px black, 0 0 0 4px ${c}` : undefined,
+              }}
+              aria-label="Cor do texto"
+            />
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Dica: duplo clique no texto para escrever direto no mapa. Puxe a borda direita para
+          alargar.
+        </p>
+        <LockToggle on={!!node.data.locked} onChange={(v) => onPatch({ locked: v })} />
+        <DeleteButton onDelete={onDelete} />
       </aside>
     );
   }
@@ -1299,10 +1525,24 @@ function Inspector({
               })}
             </div>
           </div>
+          <LockToggle on={!!node.data.locked} onChange={(v) => onPatch({ locked: v })} />
           <DeleteButton onDelete={onDelete} />
         </>
       )}
     </aside>
+  );
+}
+
+function LockToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      className={`flex items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs ${on ? "border-primary/60 bg-primary/15 text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground"}`}
+    >
+      {on ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
+      {on ? "Posição fixa (clique para soltar)" : "Fixar posição"}
+    </button>
   );
 }
 

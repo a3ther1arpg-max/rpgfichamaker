@@ -33,7 +33,7 @@ returns boolean language sql stable security definer set search_path = public as
   )
 $$;
 
--- 2) Bloco de notas: páginas do mestre; "shared" mostra a página aos jogadores (só leitura)
+-- 2) Bloco de notas: páginas só do mestre
 create table if not exists public.campaign_notes (
   id uuid primary key default gen_random_uuid(),
   campaign_id uuid not null references public.campaigns(id) on delete cascade,
@@ -66,15 +66,11 @@ drop policy if exists "gm notes" on public.campaign_notes;
 create policy "gm notes" on public.campaign_notes for all to authenticated
   using (public.is_campaign_gm(campaign_id, auth.uid())) with check (public.is_campaign_gm(campaign_id, auth.uid()));
 drop policy if exists "players read shared notes" on public.campaign_notes;
-create policy "players read shared notes" on public.campaign_notes for select to authenticated
-  using (shared and public.is_campaign_member(campaign_id, auth.uid()));
 
 drop policy if exists "gm boards" on public.campaign_boards;
 create policy "gm boards" on public.campaign_boards for all to authenticated
   using (public.is_campaign_gm(campaign_id, auth.uid())) with check (public.is_campaign_gm(campaign_id, auth.uid()));
 drop policy if exists "players read shared boards" on public.campaign_boards;
-create policy "players read shared boards" on public.campaign_boards for select to authenticated
-  using (shared and public.is_campaign_member(campaign_id, auth.uid()));
 
 grant execute on function public.campaign_hides_players(uuid) to authenticated;
 

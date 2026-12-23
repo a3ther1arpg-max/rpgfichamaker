@@ -283,8 +283,8 @@ function CampaignPage() {
           {(
             [
               ["mesa", "Mesa", Users, false],
-              ["notas", "Notas", NotebookPen, false],
-              ["mapa", "Mapa mental", Network, false],
+              ["notas", "Notas", NotebookPen, true],
+              ["mapa", "Mapa mental", Network, true],
               ["rolagens", "Rolagens", Dices, true],
               ["escudo", "Escudo do Mestre", Shield, true],
             ] as const
@@ -305,9 +305,9 @@ function CampaignPage() {
             ))}
         </div>
 
-        {tab === "notas" ? (
+        {tab === "notas" && isGm ? (
           <CampaignNotes campaignId={id} isGm={isGm} />
-        ) : tab === "mapa" ? (
+        ) : tab === "mapa" && isGm ? (
           <CampaignBoards campaignId={id} isGm={isGm} />
         ) : tab === "rolagens" && isGm ? (
           <CampaignRolls campaignId={id} characters={characters} members={members} />
